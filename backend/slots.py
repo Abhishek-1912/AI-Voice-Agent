@@ -1,10 +1,10 @@
-"""Appointment times: 30 minute slots, open 9 AM to 9 PM India time, one booking per slot."""
+"""Appointment times: 30 minute slots inside the business hours (India time), one booking per slot."""
 from datetime import timedelta
 
 from voice_test import IST
 
 LENGTH = timedelta(minutes=30)
-OPEN_HOUR, CLOSE_HOUR = 9, 21
+DEFAULT_HOURS = (9 * 60, 21 * 60)  # opening and closing, in minutes after midnight
 
 
 def start_of(moment):
@@ -12,56 +12,71 @@ def start_of(moment):
     return moment.replace(minute=moment.minute - moment.minute % 30, second=0, microsecond=0)
 
 
-def is_open(slot):
-    return OPEN_HOUR <= slot.hour < CLOSE_HOUR
+def is_open(slot, hours):
+    start = slot.hour * 60 + slot.minute
+    return hours[0] <= start and start + 30 <= hours[1]
 
 
-def check(wanted, booked, now):
+def check(wanted, booked, now, hours=DEFAULT_HOURS):
     """('free' | 'past' | 'closed' | 'taken', up to two other free slots after the wanted one)."""
     slot = start_of(wanted)
     if wanted < now:
         return "past", []
-    if is_open(slot) and slot not in booked:
+    if is_open(slot, hours) and slot not in booked:
         return "free", []
     others, later = [], slot
+    # Nothing left later that day (for example they asked after closing): offer that day's last free times.
+    same_day = [slot.replace(hour=m // 60, minute=m % 60) for m in range(hours[0], hours[1] - 29, 30)]
+    free = [t for t in same_day if t > now and t not in booked]
+    if free and free[-1] < slot:
+        return ("taken" if is_open(slot, hours) else "closed"), free[-2:]
     while len(others) < 2 and later < slot + timedelta(days=7):
         later += LENGTH
-        if later > now and is_open(later) and later not in booked:
+        if later > now and is_open(later, hours) and later not in booked:
             others.append(later)
-    return ("taken" if is_open(slot) else "closed"), others
+    return ("taken" if is_open(slot, hours) else "closed"), others
 
 
-# Per language: (today, tomorrow, morning, afternoon, evening, "or")
+# Per language: (today, tomorrow, morning, afternoon, evening, "or", night)
 WORDS = {
-    "te-IN": ("ఈరోజు", "రేపు", "ఉదయం", "మధ్యాహ్నం", "సాయంత్రం", "లేదా"),
-    "hi-IN": ("आज", "कल", "सुबह", "दोपहर", "शाम", "या"),
-    "en-IN": ("today", "tomorrow", "at", "at", "at", "or"),
+    "te-IN": ("ఈరోజు", "రేపు", "ఉదయం", "మధ్యాహ్నం", "సాయంత్రం", "లేదా", "రాత్రి"),
+    "hi-IN": ("आज", "कल", "सुबह", "दोपहर", "शाम", "या", "रात"),
+    "en-IN": ("today", "tomorrow", "at", "at", "at", "or", "at"),
 }
 TEMPLATES = {
     "te-IN": {"taken": "క్షమించండి, ఆ సమయం ఖాళీగా లేదు. {} ఖాళీగా ఉంది. మీకు ఏది కావాలి?",
-              "closed": "క్షమించండి, మేము ఉదయం 9 నుండి రాత్రి 9 వరకు మాత్రమే ఉంటాము. {} ఖాళీగా ఉంది. మీకు ఏది కావాలి?"},
+              "closed": "క్షమించండి, మేము {opens} నుండి {closes} వరకు మాత్రమే ఉంటాము. {} ఖాళీగా ఉంది. మీకు ఏది కావాలి?"},
     "hi-IN": {"taken": "माफ़ कीजिए, वह समय खाली नहीं है। {} खाली है। आपको कौन सा चाहिए?",
-              "closed": "माफ़ कीजिए, हम सुबह 9 से रात 9 बजे तक ही हैं। {} खाली है। आपको कौन सा चाहिए?"},
+              "closed": "माफ़ कीजिए, हम {opens} से {closes} बजे तक ही हैं। {} खाली है। आपको कौन सा चाहिए?"},
     "en-IN": {"taken": "Sorry, that time is not free. {} is free. Which would you like?",
-              "closed": "Sorry, we are open from 9 AM to 9 PM only. {} is free. Which would you like?"},
+              "closed": "Sorry, we are open from {opens} to {closes} only. {} is free. Which would you like?"},
 }
 
 
+def clock(minute, language):
+    """A time of day as it is said, for example "సాయంత్రం 5:30"."""
+    _, _, morning, afternoon, evening, _, night = WORDS[language]
+    hour = minute // 60 % 24
+    text = f"{hour % 12 or 12}:{minute % 60:02d}" if minute % 60 else str(hour % 12 or 12)
+    if language == "en-IN":
+        return f"{text} {'AM' if hour < 12 else 'PM'}"
+    part = morning if hour < 12 else afternoon if hour < 16 else evening if hour < 20 else night
+    return f"{part} {text}"
+
+
 def spoken(slot, language, now):
-    today, tomorrow, morning, afternoon, evening, _ = WORDS[language]
+    today, tomorrow = WORDS[language][:2]
     days = (slot.date() - now.date()).days
     day = today if days == 0 else tomorrow if days == 1 else f"{slot.day}/{slot.month}"
-    hour = slot.hour % 12 or 12
-    clock = f"{hour}:{slot.minute:02d}" if slot.minute else str(hour)
+    said = clock(slot.hour * 60 + slot.minute, language)
     if language == "en-IN":
-        return f"{day} at {clock} {'AM' if slot.hour < 12 else 'PM'}"
-    part = morning if slot.hour < 12 else afternoon if slot.hour < 16 else evening
-    return f"{day} {part} {clock} " + ("గంటలకు" if language == "te-IN" else "बजे")
+        return f"{day} at {said}"
+    return f"{day} {said} " + ("గంటలకు" if language == "te-IN" else "बजे")
 
 
-def reply(state, others, language, now):
+def reply(state, others, language, now, hours=DEFAULT_HOURS):
     times = f" {WORDS[language][5]} ".join(spoken(slot, language, now) for slot in others)
-    return TEMPLATES[language][state].format(times)
+    return TEMPLATES[language][state].format(times, opens=clock(hours[0], language), closes=clock(hours[1], language))
 
 
 if __name__ == "__main__":
@@ -72,7 +87,14 @@ if __name__ == "__main__":
     assert check(at(16, 10), set(), now)[0] == "free"
     assert check(at(9), set(), now)[0] == "past"
     assert check(at(16), {at(16), at(16, 30)}, now) == ("taken", [at(17), at(17, 30)])
-    assert check(at(20, 30), {at(20, 30)}, now) == ("taken", [at(9, d=13), at(9, 30, d=13)])
+    assert check(at(20, 30), {at(20, 30)}, now) == ("taken", [at(19, 30), at(20)])
+    assert check(at(22, d=13), set(), now) == ("closed", [at(20, d=13), at(20, 30, d=13)])
+    assert check(at(7, d=13), set(), now) == ("closed", [at(9, d=13), at(9, 30, d=13)])
     assert check(at(22), set(), now)[0] == "closed"
-    print(reply("taken", [at(16, 30), at(17)], "te-IN", now))
+    ten_to_six = (600, 1080)
+    assert check(at(18), set(), now, ten_to_six)[0] == "closed"
+    assert check(at(17, 30), set(), now, ten_to_six)[0] == "free"
+    for language in WORDS:
+        print(reply("taken", [at(16, 30), at(17)], language, now))
+        print(reply("closed", [at(10, d=13)], language, now, ten_to_six))
     print("slot checks ok")

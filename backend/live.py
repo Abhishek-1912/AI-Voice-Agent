@@ -46,7 +46,7 @@ MAX_CALL_SECONDS = 600
 MAX_ACTIVE_CALLS = 5
 LANGUAGE_CODES = {"te-IN": Language.TE_IN, "hi-IN": Language.HI_IN, "en-IN": Language.EN_IN}
 
-calls = {}  # session id -> {"lines", "task", "done", "booked", "slot", "saying"}
+calls = {}  # session id -> {"lines", "task", "done", "hours", "booked", "slot", "saying"}
 handler = SmallWebRTCRequestHandler()
 
 
@@ -106,13 +106,13 @@ class Guard(FrameProcessor):
                     self.call["slot"], self.call["saying"] = None, sarvam.WHICH_DAY[self.language]
                     await self.push_frame(TTSSpeakFrame(self.call["saying"]))
                     return
-                state, others = slots.check(wanted, self.call["booked"], now)
+                state, others = slots.check(wanted, self.call["booked"], now, self.call["hours"])
                 if state != "free":
                     self.call["refused"], self.call["slot"], self.call["others"] = wanted, None, others
                     if state == "past":
                         text = sarvam.TIME_PASSED[self.language]
                     else:
-                        text = slots.reply(state, others, self.language, now)
+                        text = slots.reply(state, others, self.language, now, self.call["hours"])
                         self.offered = True
                     self.call["saying"] = text
                     await self.push_frame(TTSSpeakFrame(text))
@@ -226,7 +226,9 @@ class Offer(BaseModel):
     sessionId: str = Field(min_length=36, max_length=36)
     language: str
     greeting: str = Field(max_length=400)
-    instructions: str = Field(max_length=6000)
+    instructions: str = Field(max_length=12000)
+    opens: int = Field(540, ge=0, le=1440)
+    closes: int = Field(1260, ge=0, le=1440)
     booked: list[datetime] = Field(default_factory=list, max_length=500)
 
 
@@ -242,7 +244,7 @@ async def offer(body: Offer):
         calls.pop(next(iter(calls)))
     booked = {slots.start_of(t) for t in body.booked}
     call = calls[body.sessionId] = {
-        "lines": [], "task": None, "done": False, "booked": booked, "slot": None, "saying": ""
+        "lines": [], "task": None, "done": False, "hours": (body.opens, body.closes), "booked": booked, "slot": None, "saying": ""
     }
 
     async def start(connection):

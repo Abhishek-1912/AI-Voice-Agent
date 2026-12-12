@@ -88,3 +88,10 @@ create table if not exists appointments (
   created_at timestamptz not null default now()
 );
 create unique index if not exists appointments_slot on appointments(workspace_id, starts_at) where status <> 'Cancelled';
+
+-- What the AI caller may tell callers. Times are minutes after midnight, India time.
+alter table workspaces add column if not exists address text not null default '';
+alter table workspaces add column if not exists fees text not null default '';
+alter table workspaces add column if not exists info text not null default '';
+alter table workspaces add column if not exists opens integer not null default 540;
+alter table workspaces add column if not exists closes integer not null default 1260;

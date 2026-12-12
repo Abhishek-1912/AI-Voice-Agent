@@ -9,6 +9,11 @@ export const workspaces = pgTable('workspaces', {
   ownerId: text('owner_id').notNull().unique(),
   webhookKey: text('webhook_key').notNull().unique().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   name: text('name').notNull(),
+  address: text('address').notNull().default(''),
+  fees: text('fees').notNull().default(''),
+  info: text('info').notNull().default(''),
+  opens: integer('opens').notNull().default(540),
+  closes: integer('closes').notNull().default(1260),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

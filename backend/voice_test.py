@@ -180,6 +180,7 @@ def summarize(request):
     system = (
         "Summarise this phone call for the business owner in simple English. Answer with only JSON: "
         '{"outcome": "a few words", "summary": "two short sentences", "fields": {"detail name": "value"}}. '
+        "Say the caller chose or booked a time only if the caller's own words choose it; a time the AI only offered is not chosen. "
         f"In fields use only details the caller actually said; leave out a detail that was not said. List: {str(request.get('collect', ''))[:500]}"
     )
     text = complete(system, [{"role": "user", "content": "\n".join(lines)}], 500, 0)

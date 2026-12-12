@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { AppointmentForm } from '@/components/workspace/appointment-form'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
 import { db } from '@/lib/db'
-import { appointments } from '@/lib/db/schema'
+import { appointments, workspaces } from '@/lib/db/schema'
+import { clockTime } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
 
 const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -13,6 +14,7 @@ const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekda
 export default async function AppointmentsPage() {
   await connection()
   const workspace = await requireWorkspace()
+  const [hours] = await db.select().from(workspaces).where(eq(workspaces.id, workspace.id))
   const list = await db
     .select()
     .from(appointments)
@@ -30,7 +32,7 @@ export default async function AppointmentsPage() {
     <>
       <PageHeader
         title="Appointments"
-        description="Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, 9 AM to 9 PM."
+        description={`Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.`}
       />
       <Panel title="Add an appointment">
         <AppointmentForm />

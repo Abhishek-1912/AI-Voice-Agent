@@ -3,8 +3,9 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads } from '@/lib/db/schema'
+import { aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
+import { clockTime } from '@/lib/hours'
 import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
 import { requireWorkspace } from '@/lib/workspace'
@@ -34,6 +35,37 @@ function phone(form: FormData) {
   return value
 }
 
+/** "09:30" as minutes after midnight. Only the hour or half hour is accepted. */
+function halfHour(value: string) {
+  const match = /^([01]\d|2[0-3]):(00|30)$/.exec(value)
+  if (!match) throw new Error('Choose a time on the hour or half hour')
+  return Number(match[1]) * 60 + Number(match[2])
+}
+
+export async function saveBusinessInfo(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  try {
+    const opens = halfHour(text(form, 'opens', 5, true))
+    const closes = halfHour(text(form, 'closes', 5, true))
+    if (closes <= opens) throw new Error('Closing time must be after opening time')
+    await db
+      .update(workspaces)
+      .set({
+        address: text(form, 'address', 300),
+        fees: text(form, 'fees', 600),
+        info: text(form, 'info', 1500),
+        opens,
+        closes,
+      })
+      .where(eq(workspaces.id, workspace.id))
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
+  }
+  revalidatePath('/app/business')
+  revalidatePath('/app/appointments')
+  return { ok: true, message: 'Saved. The next call will use this.' }
+}
+
 export async function addAppointment(_prev: FormState, form: FormData): Promise<FormState> {
   const workspace = await requireWorkspace()
   try {
@@ -41,7 +73,13 @@ export async function addAppointment(_prev: FormState, form: FormData): Promise<
     const startsAt = new Date(`${text(form, 'startsAt', 16, true)}:00+05:30`)
     if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() < Date.now()) throw new Error('Choose a time in the future')
     const [hour, minute] = String(form.get('startsAt')).slice(11).split(':').map(Number)
-    if (minute % 30 !== 0 || hour < 9 || hour >= 21) throw new Error('Choose 9 AM to 9 PM, on the hour or half hour')
+    const [{ opens, closes }] = await db
+      .select({ opens: workspaces.opens, closes: workspaces.closes })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspace.id))
+    const start = hour * 60 + minute
+    if (minute % 30 !== 0 || start < opens || start + 30 > closes)
+      throw new Error(`Choose ${clockTime(opens)} to ${clockTime(closes)}, on the hour or half hour`)
     const added = await db
       .insert(appointments)
       .values({ workspaceId: workspace.id, name: text(form, 'name', 120, true), startsAt, status: 'Confirmed' })

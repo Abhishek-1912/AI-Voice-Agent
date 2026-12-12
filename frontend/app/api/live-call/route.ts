@@ -1,6 +1,7 @@
 import { and, eq, gte, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads, type TranscriptLine } from '@/lib/db/schema'
+import { aiCallers, appointments, calls, leads, workspaces, type TranscriptLine } from '@/lib/db/schema'
+import { clockTime } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
 
 const languageCodes: Record<string, string> = { Telugu: 'te-IN', Hindi: 'hi-IN', English: 'en-IN' }
@@ -122,6 +123,16 @@ export async function POST(request: Request) {
       )
       .orderBy(appointments.startsAt)
       .limit(500)
+    const [business] = await db.select().from(workspaces).where(eq(workspaces.id, workspace.id))
+    const facts = [
+      `Business name: ${business.name}`,
+      `Working hours: ${clockTime(business.opens)} to ${clockTime(business.closes)}`,
+      business.address && `Address: ${business.address}`,
+      business.fees && `Fees and prices: ${business.fees}`,
+      business.info && `Other: ${business.info}`,
+    ]
+      .filter(Boolean)
+      .join('\n')
     const collect = caller.collect ? `\nDetails to collect: ${caller.collect}` : ''
     const about = lead
       ? `\nYou are calling ${lead.name} back about their enquiry${lead.interest ? ` on: ${lead.interest}` : ''}.`
@@ -132,7 +143,9 @@ export async function POST(request: Request) {
       sessionId,
       language: languageCodes[caller.language],
       greeting: caller.greeting,
-      instructions: `${caller.instructions}${collect}${about}`,
+      instructions: `${caller.instructions}${collect}${about}\n\nBusiness information. Answer the caller's questions from this and never guess beyond it:\n${facts}`,
+      opens: business.opens,
+      closes: business.closes,
       booked: booked.map((a) => a.startsAt.toISOString()),
     })
     if (!response.ok) return fail('Could not start the call', response.status === 429 ? 429 : 502)
