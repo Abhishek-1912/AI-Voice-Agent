@@ -1,4 +1,4 @@
-import { and, count, eq, gt, sql } from 'drizzle-orm'
+import { and, count, eq, gt, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { leads, workspaces } from '@/lib/db/schema'
 import { indianMobile } from '@/lib/leads-import'
@@ -9,7 +9,7 @@ const reply = (body: object, status: number) => Response.json(body, { status })
 export async function POST(request: Request, { params }: { params: Promise<{ key: string }> }) {
   const { key } = await params
   if (!/^[0-9a-f]{32}$/.test(key)) return reply({ error: 'Unknown link' }, 404)
-  const [workspace] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.webhookKey, key))
+  const [workspace] = await db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.webhookKey, key), isNull(workspaces.deletionRequestedAt)))
   if (!workspace) return reply({ error: 'Unknown link' }, 404)
 
   const raw = await request.text()

@@ -13,12 +13,13 @@ export const permissions = [
   'billing.view',
   'team.manage',
   'roles.change',
+  'business.delete',
 ] as const
 export type Permission = (typeof permissions)[number]
 
 const granted: Record<Role, readonly Permission[]> = {
   owner: permissions,
-  admin: permissions.filter((p) => p !== 'roles.change'),
+  admin: permissions.filter((p) => p !== 'roles.change' && p !== 'business.delete'),
   member: [],
 }
 

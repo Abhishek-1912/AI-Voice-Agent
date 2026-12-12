@@ -17,14 +17,20 @@ async function queueRecordings(tx: Tx, sessionIds: (string | null)[]) {
 }
 
 export async function removeQueuedRecordings() {
-  const queued = await db.select().from(pendingDeletions).limit(200)
-  for (const { sessionId } of queued) {
-    try {
-      const response = await voice(`/live/recording/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-      if (response.ok) await db.delete(pendingDeletions).where(eq(pendingDeletions.sessionId, sessionId))
-    } catch {
-      return // The voice service is off. The hourly clean-up tries again.
+  for (;;) {
+    const queued = await db.select().from(pendingDeletions).orderBy(pendingDeletions.createdAt).limit(200)
+    let removed = 0
+    for (const { sessionId } of queued) {
+      try {
+        const response = await voice(`/live/recording/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+        if (!response.ok) continue
+        await db.delete(pendingDeletions).where(eq(pendingDeletions.sessionId, sessionId))
+        removed++
+      } catch {
+        return // The voice service is off. The hourly clean-up tries again.
+      }
     }
+    if (queued.length < 200 || removed === 0) return
   }
 }
 

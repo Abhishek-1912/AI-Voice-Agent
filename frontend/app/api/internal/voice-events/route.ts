@@ -1,4 +1,5 @@
 import { fail } from '@/lib/api'
+import { purgeDueBusinesses } from '@/lib/business-deletion'
 import { applyVoiceEvent, reapStaleCalls, type VoiceEvent } from '@/lib/calls'
 import { callStates, isFinished } from '@/lib/call-state'
 import { applyRetention } from '@/lib/retention'
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
   if (body?.type === 'maintenance') {
     await reapStaleCalls()
     await applyRetention()
+    await purgeDueBusinesses()
     return Response.json({ ok: true })
   }
   if (!body || !isEvent(body)) return fail('Bad request', 400)

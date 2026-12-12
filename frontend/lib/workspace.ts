@@ -23,7 +23,7 @@ export async function chooseWorkspace(id: number) {
 
 const membershipsOf = (userId: string) =>
   db
-    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role })
+    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role, deleting: workspaces.deletionRequestedAt })
     .from(memberships)
     .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
     .where(eq(memberships.userId, userId))
@@ -52,11 +52,14 @@ export const requireWorkspace = cache(async () => {
   if (!session) redirect('/login')
 
   const { id: userId, name, businessName } = session.user
-  let mine = await membershipsOf(userId)
-  if (mine.length === 0) {
+  let all = await membershipsOf(userId)
+  if (all.length === 0) {
     await createFirstWorkspace(userId, businessName)
-    mine = await membershipsOf(userId)
+    all = await membershipsOf(userId)
   }
+  // A business waiting to be deleted cannot be used by anyone.
+  const mine = all.filter((m) => !m.deleting)
+  if (mine.length === 0) redirect('/account')
   const chosen = Number((await cookies()).get(ORG_COOKIE)?.value)
   const current = mine.find((m) => m.id === chosen) ?? mine[0]
 

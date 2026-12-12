@@ -1,0 +1,37 @@
+'use server'
+
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
+import type { FormState } from '@/app/actions/workspace'
+import { deleteAccount } from '@/lib/account'
+import { auth } from '@/lib/auth'
+import { cancelDeletion, requestDeletion } from '@/lib/business-deletion'
+import { requireWorkspace } from '@/lib/workspace'
+
+const field = (form: FormData, key: string) => String(form.get(key) ?? '')
+
+async function signedIn() {
+  const session = await auth.api.getSession({ headers: await headers() })
+  if (!session) redirect('/login')
+  return session.user
+}
+
+export async function deleteBusiness(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  const result = await requestDeletion(workspace, field(form, 'confirmName'))
+  if (!result.ok) return result
+  redirect('/account')
+}
+
+export async function keepBusiness(_prev: FormState, form: FormData): Promise<FormState> {
+  const user = await signedIn()
+  const result = await cancelDeletion(user.id, Number(field(form, 'workspaceId')))
+  if (!result.ok) return result
+  redirect('/account')
+}
+
+export async function removeAccount(_prev: FormState, form: FormData): Promise<FormState> {
+  const result = await deleteAccount(await signedIn(), field(form, 'password'))
+  if (!result.ok) return result
+  redirect('/')
+}

@@ -106,12 +106,18 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `004_deletion` | the deletion records and retained minute records; refused while a deletion is unfinished |
 | `003_integrity` | only the rules (links it cleared as broken stay cleared) |
 | `002_organizations` | extra members, roles and invitations; fails if one person owns two businesses |
 | `001_sprint0_safety` | the minutes ledger, call states and limits |
 | `000_baseline` | cannot be rolled back: restore a backup |
 
 Never edit a migration that has been applied. Add a new numbered file and its `.down.sql`.
+
+## Deletion
+
+Permanent deletion runs from the hourly maintenance call the voice service makes to the website, so both must be
+running. See `DELETION.md`. Alert on `deletion.failed` and on `deletion.incomplete` that keeps repeating.
 
 ## Health and monitoring
 

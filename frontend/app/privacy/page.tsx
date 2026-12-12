@@ -18,11 +18,23 @@ const sections = [
   },
   {
     heading: 'How long we keep it',
-    body: 'Call recordings, transcripts, summaries and the details taken from a call are deleted 90 days after the call. The call list (date, length, name and number), contacts and appointments stay until the business deletes them. Demo enquiries stay until you ask us to delete them. Counts of minutes used, without customer details, are kept.',
+    body: 'Call recordings, transcripts, summaries and the details taken from a call are deleted 90 days after the call. The call list (date, length, name and number), contacts and appointments stay until the business deletes them or is itself deleted. Demo enquiries stay until you ask us to delete them. Counts of minutes used, without customer details, are kept.',
   },
   {
     heading: 'Deleting',
     body: 'A business can delete a recording, a call, a contact together with their calls and appointments, or an AI caller at any time.',
+  },
+  {
+    heading: 'Deleting a whole business',
+    body: 'Only an owner can ask for this. Calls and integrations stop at once, and nothing is removed for 30 days, so an owner can change their mind. After that the business, its contacts, calls, transcripts, recordings, appointments, AI callers and invitations are removed for good and cannot be brought back. We keep the date and length of each call, without names or numbers, for accounting, and a record that the deletion happened. Demo enquiries are separate: ask us to remove them.',
+  },
+  {
+    heading: 'Deleting your account',
+    body: 'You can delete your account on the Account page. Your name, email, password and sign-ins are removed at once. The only owner of a business must first add another owner or delete the business. Information a business holds about its contacts stays with that business.',
+  },
+  {
+    heading: 'Copies elsewhere',
+    body: 'Deleted information can remain for a while in database backups and in the records of the providers that handled it, such as the speech and email providers.',
   },
   {
     heading: 'AI training',
