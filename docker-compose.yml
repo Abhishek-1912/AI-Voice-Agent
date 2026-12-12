@@ -14,6 +14,17 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Live call state. Private to this network: it holds the words of calls not yet saved.
+  redis:
+    image: redis:8-alpine
+    command: ['redis-server', '--appendonly', 'yes', '--save', '']
+    volumes: [redis:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
   migrate:
     build: ./frontend
     image: vaani-web
@@ -38,6 +49,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_OUTBOX: ${MAIL_OUTBOX:-}
       OWNER_USER_ID: ${OWNER_USER_ID:-}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
     secrets: [database_url, better_auth_secret, voice_service_secret]
     ports: ['127.0.0.1:${APP_PORT:-3000}:3000']
     depends_on:
@@ -49,10 +61,26 @@ services:
     image: vaani-voice
     environment:
       APP_URL: http://app:3000
+      REDIS_URL: redis://redis:6379/0
+      TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-5}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      # Recordings in a private S3-compatible bucket. Empty: they stay on this service's volume.
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      # For callers on networks that block a direct connection. See docs/DEPLOYMENT.md.
+      ICE_STUN_URLS: ${ICE_STUN_URLS:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
       SARVAM_API_KEY_FILE: /run/secrets/sarvam_api_key
       VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
     secrets: [sarvam_api_key, voice_service_secret]
     volumes: [voice:/data]
+    depends_on:
+      redis: { condition: service_healthy }
     restart: unless-stopped
 
 secrets:
@@ -64,4 +92,5 @@ secrets:
 
 volumes:
   db:
+  redis:
   voice:

@@ -134,7 +134,7 @@ describe('duplicate and forged reports', { timeout: 120_000 }, () => {
     const summaries = t.summaries()
     const usageBefore = (await usage(a)).length
     const answers = await Promise.all([t.report(event), t.report(event), t.report(event)])
-    assert.ok(answers.every((r) => r.status === 200 || r.status === 503), answers.map((r) => r.status).join())
+    assert.deepEqual(answers.map((r) => r.status), [200, 200, 200])
     await t.finished(row.id)
     assert.equal((await t.report(event)).status, 200)
     assert.equal(t.summaries(), summaries + 1)
@@ -151,18 +151,17 @@ describe('duplicate and forged reports', { timeout: 120_000 }, () => {
     assert.deepEqual(call, { state: 'COMPLETED', duration_sec: 20 })
   })
 
-  test('a failed summary is tried again and saved once', async () => {
+  test('a failed summary does not hold up the report, and is made later', async () => {
     const row = await t.savedCall(a)
     t.failSummaries(true)
-    assert.equal((await t.report(t.endedEvent(a, row))).status, 503)
+    assert.equal((await t.report(t.endedEvent(a, row))).status, 200)
     let call = await t.one('select processing, duration_sec, transcript from calls where id = $1', [row.id])
-    assert.equal(call.processing, 'pending')
+    assert.notEqual(call.processing, 'done')
     assert.equal(call.duration_sec, 30)
     assert.equal(call.transcript.length, 1)
     t.failSummaries(false)
-    assert.equal((await t.report(t.endedEvent(a, row))).status, 200)
-    call = await t.one('select processing, outcome from calls where id = $1', [row.id])
-    assert.deepEqual(call, { processing: 'done', outcome: 'Asked for a visit' })
+    call = await t.finished(row.id)
+    assert.equal(call.outcome, 'Asked for a visit')
   })
 
   test('reports without the secret, or for another business, change nothing', async () => {
@@ -178,6 +177,7 @@ describe('duplicate and forged reports', { timeout: 120_000 }, () => {
     await t.report({ type: 'maintenance' })
     assert.deepEqual(await t.one('select state, processing from calls where id = $1', [row.id]), { state: 'FAILED', processing: 'done' })
     await t.report(t.endedEvent(a, row, { seconds: 90 }))
+    await t.finished(row.id)
     assert.deepEqual(await t.one('select state, duration_sec from calls where id = $1', [row.id]), { state: 'COMPLETED', duration_sec: 90 })
   })
 })

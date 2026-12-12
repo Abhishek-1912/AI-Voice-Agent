@@ -46,7 +46,7 @@ describe('upgrading an old database', () => {
   after(drop)
 
   test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
-    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql/)
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql/)
     assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
     assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
     assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
@@ -68,6 +68,7 @@ describe('upgrading an old database', () => {
 
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 005_voice_infrastructure\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 004_deletion\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 003_integrity\.sql/)
     assert.match(migrate('down', '--steps', '2', '--yes'), /Rolled back 002[\s\S]*Rolled back 001/)

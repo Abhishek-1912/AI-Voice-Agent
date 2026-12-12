@@ -28,7 +28,7 @@ class RuleTests(unittest.TestCase):
 
     def test_recordings_are_kept_as_long_as_transcripts(self):
         website = (Path(__file__).parents[2] / "frontend/lib/retention.ts").read_text()
-        days = int(re.search(r"RETENTION_DAYS = (\d+)", website).group(1))
+        days = int(re.search(r"RETENTION_DAYS = Number\(process\.env\.RETENTION_DAYS\) \|\| (\d+)", website).group(1))
         self.assertEqual(lifecycle.KEEP_SECONDS, days * 24 * 3600)
 
 

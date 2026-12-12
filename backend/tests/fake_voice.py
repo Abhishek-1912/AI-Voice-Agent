@@ -14,12 +14,14 @@ from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     LLMContextFrame,
+    MetricsFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
     TTSStartedFrame,
     TTSStoppedFrame,
 )
+from pipecat.metrics.metrics import TTFBMetricsData
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 import lifecycle
@@ -69,6 +71,7 @@ class Speaks(FrameProcessor):
             return await self.push_frame(frame, direction)
         with open(lifecycle.DATA / "spoken.log", "a", encoding="utf-8") as log:
             log.write(frame.text.replace("\n", " ") + "\n")
+        await self.push_frame(MetricsFrame(data=[TTFBMetricsData(processor=self.name, value=0.25)]))
         await self.push_frame(TTSStartedFrame())
         await self.push_frame(TTSAudioRawFrame(audio=b"\x01\x00" * 16000, sample_rate=16000, num_channels=1))
         await self.push_frame(TTSStoppedFrame())

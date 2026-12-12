@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       if (!call?.sessionId || !call.state) return fail('Call not found', 404)
       return body.action === 'sync' ? sync(call) : end(call)
     }
+    if (body.action === 'ice') return await iceServers(workspace.id)
     if (body.action !== 'offer') return fail('Bad request', 400)
     return await offer(workspace.id, body)
   } catch (error) {
@@ -44,6 +45,12 @@ export async function POST(request: Request) {
 }
 
 type Call = typeof calls.$inferSelect
+
+/** How this browser can reach the voice service. TURN passwords expire and are only given to signed-in people. */
+async function iceServers(workspaceId: number) {
+  const response = await voice(`/live/ice?label=${workspaceId}`, { timeout: 5000 }).catch(() => null)
+  return Response.json(response?.ok ? await response.json() : { iceServers: [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+}
 
 async function sync(call: Call) {
   const saved = (done: boolean) =>

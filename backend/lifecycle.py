@@ -12,7 +12,8 @@ from journal import Journal
 from logs import event
 
 APP_URL = read_env("APP_URL") or "http://127.0.0.1:3000"
-KEEP_SECONDS = 90 * 24 * 3600  # the privacy page promises deletion after 90 days
+# The privacy page shows the same setting, RETENTION_DAYS.
+KEEP_SECONDS = int(read_env("RETENTION_DAYS") or 90) * 24 * 3600
 DATA = Path(read_env("VOICE_DATA") or Path(__file__).parent)
 RECORDINGS = DATA / "recordings"
 
@@ -33,10 +34,11 @@ def send_to_app(body):
 
 journal = Journal(DATA / "callstate", send_to_app)
 news = asyncio.Event()  # set when there is something to report
+on_finish = []  # called with each call that ends
 
 
 def delete_old_recordings():
-    for pattern, folder in (("*.wav", RECORDINGS), ("*.json", journal.folder)):
+    for pattern, folder in (("*.wav", RECORDINGS), ("uploaded/*.wav", RECORDINGS), ("*.json", journal.folder)):
         for path in folder.glob(pattern):
             if time.time() - path.stat().st_mtime > KEEP_SECONDS:
                 path.unlink(missing_ok=True)
@@ -45,11 +47,18 @@ def delete_old_recordings():
 def save_recording(session_id, audio, sample_rate, channels):
     RECORDINGS.mkdir(mode=0o700, parents=True, exist_ok=True)
     delete_old_recordings()
-    with wave.open(str(RECORDINGS / f"{session_id}.wav"), "wb") as file:
+    # Written under another name first, so a half-written recording is never uploaded or played.
+    partial = RECORDINGS / f"{session_id}.part"
+    with wave.open(str(partial), "wb") as file:
         file.setnchannels(channels)
         file.setsampwidth(2)
         file.setframerate(sample_rate)
         file.writeframes(audio)
+    partial.replace(RECORDINGS / f"{session_id}.wav")
+
+
+def local_copies(session_id):
+    return [RECORDINGS / f"{session_id}.wav", RECORDINGS / "uploaded" / f"{session_id}.wav", RECORDINGS / f"{session_id}.part"]
 
 
 def connected_seconds(call):
@@ -66,6 +75,7 @@ def checkpoint(call):
         "state": call["state"], "reason": call["reason"], "connected": call["started"] is not None,
         "startedAt": call["startedAt"], "seconds": connected_seconds(call), "lines": call["lines"],
         "slot": call["slot"].isoformat() if call["slot"] else None, "ended": call["done"],
+        "metrics": call["metrics"].summary() if call.get("metrics") else {},
     })
     news.set()
 
@@ -77,6 +87,8 @@ def finish(call, state, reason=""):
     call["ended"] = call["ended"] or time.monotonic()
     call["state"], call["reason"], call["done"] = state, reason, True
     checkpoint(call)
+    for hook in on_finish:
+        hook(call)
     event("call.ended", callId=call["callId"], workspaceId=call["workspaceId"], state=state, reason=reason, seconds=connected_seconds(call))
 
 

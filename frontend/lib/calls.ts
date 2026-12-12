@@ -1,11 +1,11 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads, usageEvents, workspaces, type TranscriptLine } from '@/lib/db/schema'
+import { calls, jobs, usageEvents, workspaces, type TranscriptLine } from '@/lib/db/schema'
 import { activeStates, statusFor, type CallState } from '@/lib/call-state'
+import { kickJobs } from '@/lib/jobs'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
-import { voice } from '@/lib/voice'
 
 /** Set when the voice service never reported back. A later report from it still wins. */
 const NO_REPORT = 'no report'
@@ -78,11 +78,23 @@ export type VoiceEvent = {
   seconds: number
   lines: TranscriptLine[]
   slot: string | null
+  metrics?: unknown
+}
+
+/** Keeps only the known steps and their numbers, whatever was sent. */
+function timings(sent: unknown) {
+  const kept: Record<string, { count: number; average: number; max: number }> = {}
+  for (const step of ['stt', 'llm', 'tts', 'reply']) {
+    const value = (sent as Record<string, Record<string, unknown>> | undefined)?.[step]
+    if (value && [value.count, value.average, value.max].every(Number.isFinite))
+      kept[step] = { count: value.count as number, average: value.average as number, max: value.max as number }
+  }
+  return kept
 }
 
 /**
  * Saves what the voice service reports and returns the HTTP status to answer with.
- * The same report can arrive many times; it has its effect once. Anything but 2xx or 404 is sent again.
+ * The same report can arrive many times; it has its effect once. Anything but 2xx or 404 is sent again. What is made from the call is a background job.
  */
 export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
   const mine = and(eq(calls.id, event.callId), eq(calls.workspaceId, event.workspaceId), eq(calls.sessionId, event.sessionId))
@@ -103,6 +115,13 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
     // For a business waiting to be deleted the minutes are recorded, but nothing more is made from the call.
     const [business] = await tx.select({ deleting: workspaces.deletionRequestedAt }).from(workspaces).where(eq(workspaces.id, event.workspaceId))
     const worthSummarising = !business?.deleting && (event.state === 'COMPLETED' || event.lines.length > 0)
+    // The report that the call started may not have arrived before this one.
+    if (connected)
+      await tx.execute(sql`
+        insert into call_events (call_id, workspace_id, state, at)
+        select id, workspace_id, 'ACTIVE', ${event.startedAt}::timestamptz from calls
+        where id = ${call.id} and (state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE') or state_reason = ${NO_REPORT})
+        on conflict do nothing`)
     const saved = await tx
       .update(calls)
       .set({
@@ -112,6 +131,7 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         durationSec: seconds,
         transcript: event.lines,
         endedAt: new Date(),
+        metrics: timings(event.metrics),
         processing: worthSummarising ? 'pending' : 'done',
         ...(worthSummarising
           ? {}
@@ -133,78 +153,13 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         })
         .onConflictDoNothing()
     }
-  })
-  return afterCall(event)
-}
-
-/** Summary, lead note and appointment. Claimed first, so two reports cannot both do it. */
-async function afterCall(event: VoiceEvent): Promise<number> {
-  const mine = and(eq(calls.id, event.callId), eq(calls.workspaceId, event.workspaceId))
-  const [call] = await db
-    .update(calls)
-    .set({ processing: 'running', processingAttempts: sql`${calls.processingAttempts} + 1`, processingAt: sql`now()` })
-    .where(
-      and(
-        mine,
-        or(eq(calls.processing, 'pending'), and(eq(calls.processing, 'running'), lt(calls.processingAt, sql`now() - interval '3 minutes'`))),
-      ),
-    )
-    .returning()
-  if (!call) {
-    const [other] = await db.select({ processing: calls.processing }).from(calls).where(mine)
-    return other?.processing === 'running' ? 503 : 200
-  }
-
-  try {
-    let result = { outcome: 'No conversation', summary: 'Nothing was said on this call.', fields: [] as { label: string; value: string }[] }
-    if (call.transcript.some((line) => line.speaker === 'Caller')) {
-      const [caller] = call.aiCallerId
-        ? await db.select({ collect: aiCallers.collect }).from(aiCallers).where(eq(aiCallers.id, call.aiCallerId))
-        : []
-      const response = await voice('/live/summary', {
-        method: 'POST',
-        body: { transcript: call.transcript, collect: caller?.collect ?? '' },
-      }).catch(() => null)
-      if (response?.ok) result = await response.json()
-      else if (call.processingAttempts < 5) {
-        await db.update(calls).set({ processing: 'pending' }).where(mine)
-        return 503
-      } else result = { outcome: 'No summary', summary: 'A summary could not be made for this call.', fields: [] }
-    }
-
-    let booking = ''
-    if (event.slot) {
-      const said = result.fields.find((f) => /name/i.test(f.label))?.value
-      await db
-        .insert(appointments)
-        .values({
-          workspaceId: call.workspaceId,
-          sessionId: call.sessionId,
-          name: call.leadId ? call.contact : said || 'Name not given',
-          phone: call.phone,
-          startsAt: new Date(event.slot),
-        })
+    // Queued here so that a saved call can never be left without it.
+    if (saved.length && worthSummarising)
+      await tx
+        .insert(jobs)
+        .values({ kind: 'post_call', workspaceId: event.workspaceId, callId: event.callId, payload: { slot: event.slot } })
         .onConflictDoNothing()
-      const [mineBooked] = await db
-        .select({ id: appointments.id })
-        .from(appointments)
-        .where(and(eq(appointments.workspaceId, call.workspaceId), eq(appointments.sessionId, call.sessionId!)))
-      booking = mineBooked ? 'Added to Appointments. ' : 'That time was taken by another booking, so call this person back. '
-    }
-
-    if (call.leadId) {
-      await db
-        .update(leads)
-        .set({ lastActivity: `Test call · ${result.outcome}`, updatedAt: sql`now()` })
-        .where(and(eq(leads.id, call.leadId), eq(leads.workspaceId, call.workspaceId)))
-    }
-    await db
-      .update(calls)
-      .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done' })
-      .where(mine)
-    return 200
-  } catch (error) {
-    await db.update(calls).set({ processing: 'pending' }).where(mine)
-    throw error
-  }
+  })
+  kickJobs()
+  return 200
 }

@@ -15,7 +15,7 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.worker import PipelineWorker
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
 from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
@@ -28,6 +28,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 import disclosure
+import metrics
 import providers
 import rules
 import slots
@@ -173,8 +174,13 @@ async def run_call(connection, call, language, greeting, instructions, max_secon
             user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.7)]),
         ),
     )
+    call["metrics"] = metrics.CallMetrics()
+    measure = metrics.Measure(call["metrics"], {stt.name: "stt", llm.name: "llm", tts.name: "tts"})
     worker = PipelineWorker(
-        Pipeline([transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, transport.output(), recorder, assistant]),
+        Pipeline(
+            [transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, measure, transport.output(), recorder, assistant]
+        ),
+        params=PipelineParams(enable_metrics=True),
         idle_timeout_secs=120,
     )
     call["worker"] = worker

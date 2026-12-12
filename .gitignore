@@ -5,3 +5,5 @@
 __pycache__/
 .mail-outbox/
 secrets/
+.redisdata/
+backend/worker-id

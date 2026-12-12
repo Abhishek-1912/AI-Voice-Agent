@@ -13,17 +13,23 @@ from datetime import datetime
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from pipecat.transports.smallwebrtc.connection import IceServer
 from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler
 from pydantic import BaseModel, Field
+from redis import RedisError
 
+import cluster
 import config
+import ice
 import lifecycle
 import logs
+import metrics
 import pipeline
 import providers
 import rules
 import slots
+import storage
 from logs import event
 
 PORT = int(config.number("VOICE_PORT", 8766))
@@ -31,15 +37,72 @@ HOST = config.read_env("VOICE_HOST") or "127.0.0.1"
 MAX_CALL_SECONDS = int(config.number("MAX_CALL_SECONDS", 600))
 MAX_ACTIVE_CALLS = int(config.number("TOTAL_MAX_CONCURRENT", 5))
 RETRY_SECONDS = config.number("RETRY_SECONDS", 5)
+# Calls this one service can carry. 0 makes it only pass calls on to the others.
+WORKER_MAX_CALLS = int(config.number("WORKER_MAX_CALLS", MAX_ACTIVE_CALLS))
+CALL_STARTS_PER_MINUTE = int(config.number("ORG_CALL_STARTS_PER_MINUTE", 20))
 SESSION_ID = r"^[0-9a-f-]{36}$"  # also keeps file names safe
 
-calls = {}  # session id -> the running (or recently ended) call
+calls = {}  # session id -> the call running (or recently ended) on this service
 handler = SmallWebRTCRequestHandler()
+shared = cluster.connect(HOST, PORT, WORKER_MAX_CALLS)
+beat = cluster.Beat(shared, calls)
+
+
+def give_back(call):
+    """Frees the line of an ended call. If Redis is away the line expires by itself."""
+
+    def release():
+        with contextlib.suppress(RedisError):
+            shared.release(call["sessionId"], call["workspaceId"])
+
+    try:
+        asyncio.get_running_loop().run_in_executor(None, release)
+    except RuntimeError:
+        release()
+
+
+def count_call(call):
+    """Adds an ended call to the totals that monitoring reads."""
+    added = metrics.counters(call["state"], call["reason"], lifecycle.connected_seconds(call), call.get("metrics") or metrics.CallMetrics())
+
+    def add():
+        with contextlib.suppress(RedisError):
+            shared.count(added)
+
+    try:
+        asyncio.get_running_loop().run_in_executor(None, add)
+    except RuntimeError:
+        add()
+
+
+lifecycle.on_finish.extend([give_back, count_call])
 
 
 def only_our_app(x_voice_secret: str = Header(default="")):
     if not config.service_secret() or not hmac.compare_digest(x_voice_secret.encode(), config.service_secret().encode()):
         raise HTTPException(403, "Not allowed")
+
+
+def upload_recordings():
+    """Moves finished recordings, earlier ones included, to storage. What fails stays and is tried again."""
+    for path in sorted(lifecycle.RECORDINGS.glob("*.wav")):
+        session_id = path.stem
+        call = calls.get(session_id)
+        if not re.match(SESSION_ID, session_id) or (call and not call["done"]):
+            continue
+        try:
+            if shared.is_deleted(session_id):
+                path.unlink(missing_ok=True)
+                continue
+            storage.upload(path, session_id)
+            if storage.keep_local():
+                (lifecycle.RECORDINGS / "uploaded").mkdir(mode=0o700, exist_ok=True)
+                path.replace(lifecycle.RECORDINGS / "uploaded" / path.name)
+            else:
+                path.unlink(missing_ok=True)
+        except Exception as error:
+            event("recording.upload_failed", "WARNING", error=type(error).__name__)
+            return
 
 
 async def report():
@@ -48,6 +111,8 @@ async def report():
     while True:
         try:
             await asyncio.to_thread(lifecycle.journal.deliver)
+            if storage.enabled():
+                await asyncio.to_thread(upload_recordings)
             if time.monotonic() >= next_cleanup:
                 next_cleanup = time.monotonic() + 60
                 lifecycle.delete_old_recordings()
@@ -63,16 +128,22 @@ async def report():
 @contextlib.asynccontextmanager
 async def lifespan(app):
     lifecycle.journal.recover()
-    reporter = asyncio.create_task(report())
-    event("service.started", port=PORT)
+    with contextlib.suppress(RedisError):
+        await asyncio.to_thread(beat.once)
+    tasks = [asyncio.create_task(report()), asyncio.create_task(beat.run())]
+    event("service.started", port=PORT, worker=shared.id)
     yield
     for call in list(calls.values()):
         lifecycle.finish(call, "FAILED", "voice service stopped")
-    reporter.cancel()
+    for task in tasks:
+        task.cancel()
+    with contextlib.suppress(RedisError):
+        await asyncio.to_thread(beat.once)
+        shared.leave()
 
 
 def problems():
-    return config.problems() + providers.problems(rules.LANGUAGE_NAMES)
+    return config.problems() + providers.problems(rules.LANGUAGE_NAMES) + storage.problems() + ice.problems()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -90,8 +161,13 @@ async def ready():
     broken = problems()
     if broken:
         return JSONResponse({"status": "not ready", "problems": len(broken)}, status_code=503)
+    if not await asyncio.to_thread(shared.ping):
+        return JSONResponse({"status": "not ready", "redis": "down"}, status_code=503)
     active = sum(not c["done"] for c in calls.values())
-    return {"status": "ok", "activeCalls": active, "maxCalls": MAX_ACTIVE_CALLS, "unreportedCalls": len(list(lifecycle.journal.folder.glob("*.json")))}
+    return {
+        "status": "ok", "redis": "ok", "workers": len(await asyncio.to_thread(shared.workers)),
+        "activeCalls": active, "maxCalls": WORKER_MAX_CALLS, "unreportedCalls": len(list(lifecycle.journal.folder.glob("*.json"))),
+    }
 
 
 class Offer(BaseModel):
@@ -111,15 +187,79 @@ class Offer(BaseModel):
     booked: list[datetime] = Field(default_factory=list, max_length=500)
 
 
+async def owner_elsewhere(session_id):
+    """The other service that ran this call, if it is alive: ('id', record). None if it was here or unknown."""
+    owner = await asyncio.to_thread(shared.owner, session_id)
+    if not owner or owner == shared.id:
+        return None
+    return owner, await asyncio.to_thread(shared.worker, owner)
+
+
+async def passed_on(url, path, **kwargs):
+    try:
+        status, content, headers = await asyncio.to_thread(cluster.forward, url, path, **kwargs)
+    except OSError as error:
+        event("worker.unreachable", "WARNING", error=type(error).__name__)
+        raise HTTPException(503, "The voice service running this call cannot be reached") from error
+    kept = {name: headers[name] for name in ("content-type", "content-range", "accept-ranges", "location") if headers.get(name)}
+    return Response(content, status_code=status, headers=kept)
+
+
+@live.get("/metrics")
+async def read_metrics():
+    totals, workers, lines = await asyncio.to_thread(lambda: (shared.totals(), shared.workers(), shared.lines_in_use()))
+    return PlainTextResponse(metrics.prometheus(totals, workers, lines))
+
+
+@live.get("/ice")
+async def ice_servers(label: str = "caller"):
+    """For the caller's browser."""
+    return {"iceServers": ice.servers(re.sub(r"[^A-Za-z0-9_-]", "", label)[:40]), "iceTransportPolicy": ice.policy()}
+
+
 @live.post("/offer")
-async def offer(body: Offer):
+async def offer(body: Offer, x_voice_hop: str = Header(default="")):
+    """Runs the call on the least busy service, here or elsewhere."""
     if body.language not in rules.LANGUAGE_NAMES:
         raise HTTPException(400, "Unknown language")
     if body.sessionId in calls:
         raise HTTPException(409, "This call already started")
-    running = [c for c in calls.values() if not c["done"]]
-    if len(running) >= MAX_ACTIVE_CALLS or sum(c["workspaceId"] == body.workspaceId for c in running) >= body.maxConcurrent:
-        raise HTTPException(429, "Too many calls at once")
+    if x_voice_hop:
+        return await accept(body)
+    workers = await asyncio.to_thread(shared.workers)
+    # Just after Redis restarted this service may not be listed yet, but it is certainly here.
+    me = {"id": shared.id, "url": shared.url, "max": shared.max_calls, "active": sum(not c["done"] for c in calls.values())}
+    workers = [me] + [w for w in workers if w["id"] != shared.id]
+    free = sorted((w for w in workers if w["active"] < w["max"]), key=lambda w: (w["active"] / w["max"], w["id"] != shared.id))
+    for worker in free:
+        if worker["id"] == shared.id:
+            try:
+                return await accept(body)
+            except HTTPException as error:
+                if error.detail != "worker":
+                    raise
+                continue
+        try:
+            status, content, _ = await asyncio.to_thread(cluster.forward, worker["url"], "/live/offer", "POST", body.model_dump(mode="json"))
+        except OSError as error:
+            event("worker.unreachable", "WARNING", error=type(error).__name__)
+            continue
+        if not (status == 429 and b'"worker"' in content):
+            return Response(content, status_code=status, media_type="application/json")
+    raise HTTPException(429, "Too many calls at once")
+
+
+async def accept(body):
+    """Takes a line and starts the call on this service."""
+    if len([c for c in calls.values() if not c["done"]]) >= WORKER_MAX_CALLS:
+        raise HTTPException(429, "worker")
+    refused = await asyncio.to_thread(shared.take, body.sessionId, body.workspaceId, MAX_ACTIVE_CALLS, body.maxConcurrent, CALL_STARTS_PER_MINUTE)
+    if refused == "duplicate":
+        raise HTTPException(409, "This call already started")
+    if refused != "ok":
+        event("call.refused", callId=body.callId, workspaceId=body.workspaceId, limit=refused)
+        await asyncio.to_thread(shared.count, {f'calls_refused_total{{limit="{refused}"}}': 1})
+        raise HTTPException(429, refused if refused == "worker" else "Too many calls at once")
     for session_id in [k for k, c in calls.items() if c["done"]][: max(0, len(calls) - 99)]:
         del calls[session_id]
     call = calls[body.sessionId] = {
@@ -137,13 +277,19 @@ async def offer(body: Offer):
             pipeline.run_call(connection, call, body.language, body.greeting, body.instructions, max_seconds)
         )
 
+    # This service's own way out, with a password fresh enough for this call.
+    handler.update_ice_servers([IceServer(**server) for server in ice.servers("voice")])
     try:
-        return await handler.handle_web_request(
+        answer = await handler.handle_web_request(
             request=SmallWebRTCRequest(sdp=body.sdp, type=body.type), webrtc_connection_callback=start
         )
     except Exception:
         lifecycle.finish(call, "FAILED", "could not connect")
         raise
+    # So that others know where this call is before the next heartbeat.
+    with contextlib.suppress(RedisError):
+        await asyncio.to_thread(beat.once)
+    return answer
 
 
 def state(call):
@@ -152,17 +298,25 @@ def state(call):
 
 
 @live.get("/transcript/{session_id}")
-async def transcript(session_id: str):
+async def transcript(session_id: str, x_voice_hop: str = Header(default="")):
     call = calls.get(session_id)
-    if not call:
-        raise HTTPException(404, "Call not found")
-    return state(call)
+    if call:
+        return state(call)
+    if not x_voice_hop and re.match(SESSION_ID, session_id):
+        other = await owner_elsewhere(session_id)
+        if other and other[1]:
+            return await passed_on(other[1]["url"], f"/live/transcript/{session_id}")
+    raise HTTPException(404, "Call not found")
 
 
 @live.post("/stop/{session_id}")
-async def stop(session_id: str):
+async def stop(session_id: str, x_voice_hop: str = Header(default="")):
     call = calls.get(session_id)
     if not call:
+        if not x_voice_hop and re.match(SESSION_ID, session_id):
+            other = await owner_elsewhere(session_id)
+            if other and other[1]:
+                return await passed_on(other[1]["url"], f"/live/stop/{session_id}", method="POST", body={})
         raise HTTPException(404, "Call not found")
     if not call["done"]:
         call["ended"] = call["ended"] or time.monotonic()
@@ -176,23 +330,51 @@ async def stop(session_id: str):
 
 
 @live.get("/recording/{session_id}")
-async def recording(session_id: str):
-    path = lifecycle.RECORDINGS / f"{session_id}.wav"
-    if not re.match(SESSION_ID, session_id) or not path.is_file():
+async def recording(session_id: str, range: str = Header(default=""), x_voice_hop: str = Header(default="")):
+    """The audio itself while it is on a disk here, else a short-lived link to the storage."""
+    if not re.match(SESSION_ID, session_id):
         raise HTTPException(404, "No recording")
-    return FileResponse(path, media_type="audio/wav")
+    for path in lifecycle.local_copies(session_id)[:2]:
+        if path.is_file():
+            return FileResponse(path, media_type="audio/wav")
+    if storage.enabled():
+        if await asyncio.to_thread(storage.exists, session_id):
+            return RedirectResponse(await asyncio.to_thread(storage.link, session_id), status_code=302)
+    if not x_voice_hop:
+        other = await owner_elsewhere(session_id)
+        if other and other[1]:
+            return await passed_on(other[1]["url"], f"/live/recording/{session_id}", headers={"Range": range} if range else None)
+    raise HTTPException(404, "No recording")
 
 
 @live.delete("/recording/{session_id}")
-async def delete_recording(session_id: str):
+async def delete_recording(session_id: str, x_voice_hop: str = Header(default="")):
+    """Removes everything of a call: here, in storage and where it ran. Anything but 2xx is asked again later."""
     if not re.match(SESSION_ID, session_id):
         raise HTTPException(404, "No recording")
     call = calls.get(session_id)
     if call and not call["done"]:
         raise HTTPException(409, "The call is still running")
-    (lifecycle.RECORDINGS / f"{session_id}.wav").unlink(missing_ok=True)
+    await asyncio.to_thread(shared.mark_deleted, session_id)
+    for path in lifecycle.local_copies(session_id):
+        path.unlink(missing_ok=True)
     lifecycle.journal.delete(session_id)  # an unsent report holds the words spoken
+    await asyncio.to_thread(shared.forget, [session_id])
     calls.pop(session_id, None)
+    stored = False
+    if storage.enabled():
+        try:
+            stored = await asyncio.to_thread(storage.delete, session_id)
+        except Exception as error:
+            event("recording.delete_failed", "WARNING", error=type(error).__name__)
+            raise HTTPException(503, "The recording storage cannot be reached") from error
+    # An uploaded recording has no other copy. Otherwise the file may be on the service that ran the call.
+    if not x_voice_hop and not (stored and not storage.keep_local()):
+        other = await owner_elsewhere(session_id)
+        if other:
+            if not other[1]:
+                raise HTTPException(503, "The voice service holding this recording is away")
+            return await passed_on(other[1]["url"], f"/live/recording/{session_id}", method="DELETE")
     return {"deleted": True}
 
 
@@ -206,6 +388,12 @@ async def summary(body: dict):
 
 
 app.include_router(live)
+
+
+@app.exception_handler(RedisError)
+async def redis_down(request, error):
+    event("redis.unavailable", "ERROR", error=type(error).__name__)
+    return JSONResponse({"detail": "Calls cannot be started or followed right now"}, status_code=503)
 
 
 if __name__ == "__main__":

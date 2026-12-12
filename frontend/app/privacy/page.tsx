@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
+import { connection } from 'next/server'
 import { LegalPage } from '@/components/marketing/legal-page'
+import { RETENTION_DAYS } from '@/lib/retention'
 
 export const metadata: Metadata = { title: 'Privacy notice — Vaani' }
 
-const sections = [
+const sections = (days: number) => [
   {
     heading: 'What we collect',
     body: 'When you ask for a demo: your name, email, business name, phone number and expected calls. When you have an account: your name, email and business details. When the service is used: the contacts a business adds or sends in, appointments, and for each call a recording, transcript, summary and the details taken from it.',
@@ -18,7 +20,7 @@ const sections = [
   },
   {
     heading: 'How long we keep it',
-    body: 'Call recordings, transcripts, summaries and the details taken from a call are deleted 90 days after the call. The call list (date, length, name and number), contacts and appointments stay until the business deletes them or is itself deleted. Demo enquiries stay until you ask us to delete them. Counts of minutes used, without customer details, are kept.',
+    body: `Call recordings, transcripts, summaries and the details taken from a call are deleted ${days} days after the call. The call list (date, length, name and number), contacts and appointments stay until the business deletes them or is itself deleted. Demo enquiries stay until you ask us to delete them. Counts of minutes used, without customer details, are kept.`,
   },
   {
     heading: 'Deleting',
@@ -46,6 +48,7 @@ const sections = [
   },
 ]
 
-export default function PrivacyPage() {
-  return <LegalPage title="Privacy notice" sections={sections} />
+export default async function PrivacyPage() {
+  await connection()
+  return <LegalPage title="Privacy notice" sections={sections(RETENTION_DAYS)} />
 }

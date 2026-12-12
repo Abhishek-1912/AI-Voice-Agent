@@ -12,7 +12,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from aiortc import RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack
 
 
@@ -28,9 +28,19 @@ def post(base, cookie, body):
         return error.code, json.load(error)
 
 
+def relay_only(sdp):
+    """Leaves only the relay addresses, so every path between the two ends goes through the TURN server."""
+    return "".join(line for line in sdp.splitlines(True) if not line.startswith("a=candidate") or " typ relay" in line)
+
+
 async def main():
     args = json.loads(sys.argv[1])
-    pc = RTCPeerConnection()
+    relay = args.get("relay")
+    servers = []
+    if relay:
+        _, ice = await asyncio.to_thread(post, args["base"], args["cookie"], {"action": "ice"})
+        servers = [RTCIceServer(s["urls"], s.get("username"), s.get("credential")) for s in ice["iceServers"]]
+    pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
     pc.addTrack(AudioStreamTrack())
 
     frames = 0
@@ -51,14 +61,17 @@ async def main():
     await pc.setLocalDescription(await pc.createOffer())
     status, answer = await asyncio.to_thread(
         post, args["base"], args["cookie"],
-        {"action": "offer", "sdp": pc.localDescription.sdp, **args["body"]},
+        {"action": "offer", "sdp": relay_only(pc.localDescription.sdp) if relay else pc.localDescription.sdp, **args["body"]},
     )
     print(json.dumps({"status": status, **{k: v for k, v in answer.items() if k != "sdp"}}), flush=True)
     if status != 200:
         return await pc.close()
     if args["mode"] == "silent":
         os._exit(0)
-    await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+    remote = relay_only(answer["sdp"]) if relay else answer["sdp"]
+    if relay:
+        print(json.dumps({"relayAddresses": remote.count("a=candidate")}), flush=True)
+    await pc.setRemoteDescription(RTCSessionDescription(sdp=remote, type=answer["type"]))
     for _ in range(100):
         if pc.connectionState == "connected":
             break

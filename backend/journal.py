@@ -37,6 +37,10 @@ class Journal:
             old = self.read(self.path(record["sessionId"]))
             self.write({**record, "startReported": bool(old and old.get("startReported"))})
 
+    def records(self):
+        with self.lock:
+            return [record for path in sorted(self.folder.glob("*.json")) if (record := self.read(path))]
+
     def delete(self, session_id):
         with self.lock:
             self.path(session_id).unlink(missing_ok=True)

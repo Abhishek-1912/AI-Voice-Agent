@@ -6,9 +6,13 @@ services:
     environment:
       VOICE_SERVICE_URL: http://host.docker.internal:8766
     extra_hosts: ['host.docker.internal:host-gateway']
+  # The voice service uses the server's network, so Redis is published to this machine only.
+  redis:
+    ports: ['127.0.0.1:6379:6379']
   voice:
     network_mode: host
     environment:
       APP_URL: http://127.0.0.1:3000
+      REDIS_URL: redis://127.0.0.1:6379/0
       # Docker's bridge address: the website container can reach it, the internet cannot.
       VOICE_HOST: 172.17.0.1

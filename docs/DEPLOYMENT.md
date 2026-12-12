@@ -1,6 +1,11 @@
 # Deployment
 
-Three parts: the website (Next.js), the voice service (Python) and PostgreSQL 16.
+Four parts: the website (Next.js), the voice service (Python), PostgreSQL 16 and Redis. See `ARCHITECTURE.md`.
+
+## Run on a Mac without Docker
+
+    brew install redis       # once; coturn and redis are also needed to run the tests
+    sh start.sh
 
 ## Run everything with Docker
 
@@ -31,19 +36,30 @@ website or a reverse proxy.
    cannot be narrowed by a setting yet.
 3. Firewall: allow the website container to reach port 8766 on the server's Docker bridge (172.17.0.1). `ufw`
    blocks this by default: `ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8766 proto tcp`
-4. Never open port 8766 to the internet.
+4. Never open ports 8766 (voice service), 6379 (Redis) or 5432 (database) to the internet.
 5. If `docker0` on your server is not 172.17.0.1, change `VOICE_HOST` in `docker-compose.linux.yml`.
 
 ### TURN (needed before real customers)
 
 Some networks (office firewalls, some mobile and public Wi-Fi) block direct UDP. Those callers get no audio
-without a TURN relay. **The code does not support TURN yet**: neither the browser nor the voice service is given
-a list of ICE servers. What is needed:
+without a TURN relay. The code supports one; **you have to run it**. It was tested with coturn on one computer,
+not across real networks.
 
-* a TURN server such as coturn on a public address, or a paid TURN service;
-* UDP and TCP 3478, plus TLS on 443 for the strictest networks, and its relay UDP range open;
-* short-lived per-call usernames and passwords (never one fixed password in the web page);
-* code: pass the same ICE server list to the browser's `RTCPeerConnection` and to the voice service.
+1. A server with a public IP address (it may be the same machine) running coturn:
+
+       turnserver -n --realm your-domain --use-auth-secret --static-auth-secret=LONG_RANDOM_SECRET \
+         --external-ip PUBLIC_IP --min-port 49152 --max-port 65535 --no-multicast-peers
+
+   Do not add `--allow-loopback-peers` on a server.
+2. Firewall: inbound UDP and TCP 3478, and UDP 49152-65535. For the strictest networks also TLS on 443
+   (`--tls-listening-port 443 --cert ... --pkey ...`, address `turns:...`).
+3. Set on the voice service: `TURN_URLS=turn:your-domain:3478?transport=udp,turn:your-domain:3478?transport=tcp`,
+   `TURN_SECRET` (the same secret), and `ICE_STUN_URLS=stun:your-domain:3478`.
+4. Check the relay by itself: set `ICE_RELAY_ONLY=1`, make a call, then remove it.
+
+The browser is given a username and password that expire after an hour (`TURN_TTL_SECONDS`), only when signed in.
+A paid TURN service with a fixed username and password works with `TURN_USERNAME` and `TURN_PASSWORD`.
+The voice service uses only the first TURN address.
 
 ### Test before calling it ready
 
@@ -56,7 +72,7 @@ Check both directions, interruption, and that the call is saved after closing th
    on HTTPS. Set `PUBLIC_URL` to the https address.
 2. The proxy must set `X-Forwarded-For` itself and drop what the client sent: login limits depend on it.
 3. Email: see below.
-4. Backups of the database and the `voice` volume (recordings), and a tested restore.
+4. Backups of the database (and of the recording bucket or the `voice` volume), and a tested restore.
 
 ## Email (Resend)
 
@@ -70,6 +86,34 @@ Sign-up confirmation, password reset and invitations then go through Resend. A r
 in the app. A refused confirmation email is only logged (`mail.failed`); signing in again sends it again. With
 both settings empty on your own computer, emails are written to `frontend/.mail-outbox/`. The Docker setup needs
 `MAIL_OUTBOX=/tmp/mail` for that, and keeps the files inside the website container.
+
+## Redis
+
+Holds what the voice services share while calls run: lines in use, which service runs which call, their unsent
+reports (**these contain the words of the call**) and totals. Keep it private, give it a password if anything else
+can reach it (`redis://:password@host:6379/0` in `REDIS_URL`), and keep `appendonly yes` so a restart keeps it.
+
+If Redis is down, no new calls start and `/health/ready` fails; running calls continue and are saved.
+
+## Recordings in object storage
+
+1. Create a **private** bucket with no public access (AWS S3 in Mumbai, Cloudflare R2, or another S3-compatible
+   service), and a key that may only get, put and delete objects under `recordings/`.
+2. Set `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` for services other
+   than AWS. `S3_PUBLIC_ENDPOINT` only if browsers reach the storage at a different address.
+3. Restart the voice service. **Recordings already on disk are uploaded**, and each local file is removed after
+   the stored size matches. To keep local copies too, set `KEEP_LOCAL_RECORDINGS=1` first.
+4. Add a lifecycle rule to the bucket that removes objects a few days after `RETENTION_DAYS`, as a safety net.
+
+People play a recording through a link that works for five minutes (`SIGNED_URL_SECONDS`), given only after the
+website has checked that the call is theirs. Going back to disk storage means copying the files back yourself.
+
+## More than one voice service
+
+Each needs its own data folder and its own `WORKER_URL` (the address the others use to reach it), the same
+`REDIS_URL`, and object storage. The website needs only one of their addresses. `WORKER_MAX_CALLS` is the calls
+one service carries (0: it only passes calls on); `TOTAL_MAX_CONCURRENT` is the limit for all together. Do not
+use `docker compose --scale`: the copies would share one data folder.
 
 ## Settings
 
@@ -86,6 +130,14 @@ both settings empty on your own computer, emails are written to `frontend/.mail-
 | `SARVAM_STT_MODEL`, `SARVAM_LLM_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_VOICE` | voice | no | model and voice |
 | `VOICE_HOST`, `VOICE_PORT`, `VOICE_DATA` | voice | no | address, port, data folder |
 | `RESEND_API_KEY`, `MAIL_FROM` | website | yes in production, or `MAIL_OUTBOX` | email |
+| `REDIS_URL` | voice | no, this machine | shared live state |
+| `TOTAL_MAX_CONCURRENT`, `ORG_MAX_CONCURRENT` | both / website | no, 5 and 2 | calls at once, for all and per business |
+| `WORKER_MAX_CALLS`, `WORKER_URL`, `WORKER_ID` | voice | no | for more than one voice service |
+| `ORG_CALL_STARTS_PER_MINUTE` | voice | no, 20 | stops one business flooding the service |
+| `RETENTION_DAYS` | both | no, 90 | how long recordings and words are kept |
+| `S3_*`, `SIGNED_URL_SECONDS`, `KEEP_LOCAL_RECORDINGS` | voice | no | object storage |
+| `ICE_STUN_URLS`, `TURN_URLS`, `TURN_SECRET` | voice | before customers | reaching callers across networks |
+| `JOBS`, `JOBS_CONCURRENCY`, `JOB_MAX_ATTEMPTS`, `JOB_RETRY_SECONDS` | website | no; 3, 8 and 10 | background jobs |
 | `OWNER_USER_ID` | website | no | who may see the owner page |
 | `LOG_LEVEL` | voice | no, `INFO` | `DEBUG` logs what callers say: never in production |
 
@@ -106,6 +158,7 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `005_voice_infrastructure` | the job list, call event record and measurements |
 | `004_deletion` | the deletion records and retained minute records; refused while a deletion is unfinished |
 | `003_integrity` | only the rules (links it cleared as broken stay cleared) |
 | `002_organizations` | extra members, roles and invitations; fails if one person owns two businesses |
@@ -119,15 +172,26 @@ Never edit a migration that has been applied. Add a new numbered file and its `.
 Permanent deletion runs from the hourly maintenance call the voice service makes to the website, so both must be
 running. See `DELETION.md`. Alert on `deletion.failed` and on `deletion.incomplete` that keeps repeating.
 
+## Background jobs
+
+Summaries, the appointment's name and the lead's note are made by jobs in the `jobs` table, run by the website. A
+failed job is tried 8 times over about 20 minutes, then marked `failed` and the call shows "No summary". After
+fixing the cause: `pnpm jobs:retry` (Docker: `docker compose exec app node scripts/retry-failed-jobs.mjs`, with
+`DATABASE_URL_FILE` set as the app has it).
+
 ## Health and monitoring
 
 | Address | Meaning |
 |---|---|
 | website `/api/health` | process is up |
-| website `/api/health/ready` | database reachable; `voice` is `ok` or `unreachable` |
+| website `/api/health/ready` | database reachable; `voice` is `ok` or `unreachable`; `queue` is `stalled` if a job is 5 minutes overdue |
+| website `/api/internal/metrics` | jobs by state, age of the oldest waiting (needs `X-Voice-Secret`) |
 | voice `/health` | process is up |
-| voice `/health/ready` | settings complete; active and unreported calls |
+| voice `/health/ready` | settings complete and Redis reachable; active and unreported calls, services |
+| voice `/live/metrics` | calls, failures, refusals, speech/model/voice delays, load per service (needs `X-Voice-Secret`) |
 
-Both services write one JSON object per line to their output. Alert on: `request.failed`, `call.failed`,
-`call.not_started`, `report.failed`, `summary.failed`, `mail.failed`, `health.database`, and `unreportedCalls`
-staying above zero. No monitoring service is connected yet.
+The `reply` delay starts when the system decides the caller has finished, so the pause it waits for before
+deciding is not included. The metrics are in the text format Prometheus reads. Both services write one JSON object per line to their output.
+Alert on: `request.failed`, `call.failed`, `call.not_started`, `report.failed`, `job.failed`, `jobs.unavailable`,
+`redis.unavailable`, `heartbeat.failed`, `call.adopted`, `recording.upload_failed`, `recording.delete_failed`,
+`mail.failed`, `health.database`, and `unreportedCalls` staying above zero. No monitoring service is connected yet.

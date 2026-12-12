@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createSocket } from 'node:dgram'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import pg from 'pg'
@@ -49,6 +51,92 @@ async function waitFor(check, what, ms = 30_000) {
   }
 }
 
+const freePort = () =>
+  new Promise((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+
+/** A real Redis of our own, which a test can stop and start again. Its data survives a restart. */
+async function redisServer(dir) {
+  mkdirSync(dir, { recursive: true })
+  const port = await freePort()
+  let child
+  const run = async () => {
+    child = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--dir', dir, '--appendonly', 'yes', '--save', ''], { stdio: 'ignore' })
+    await waitFor(async () => execFileSync('redis-cli', ['-p', String(port), 'ping']).toString().startsWith('PONG'), 'Redis')
+  }
+  const stop = () => ended(child)
+  await run()
+  return { url: `redis://127.0.0.1:${port}/0`, stop, start: run }
+}
+
+/** A real TURN server (coturn) on this machine. */
+async function turnServer(log, secret) {
+  const port = await freePort()
+  const child = spawn(
+    'turnserver',
+    ['-n', '--listening-ip', '127.0.0.1', '--relay-ip', '127.0.0.1', '--listening-port', String(port), '--use-auth-secret', `--static-auth-secret=${secret}`,
+      '--realm', 'vaani', '--allow-loopback-peers', '--no-tls', '--no-multicast-peers', '--log-file', 'stdout', '--simple-log'],
+    { stdio: ['ignore', log, log] },
+  )
+  await waitFor(() => answersStun(port), 'the TURN server', 10_000)
+  return {
+    url: `turn:127.0.0.1:${port}?transport=udp`,
+    stop: () => ended(child),
+  }
+}
+
+/** Waiting for a program that has already left would wait for ever. */
+const ended = async (child) => {
+  if (!child || child.exitCode !== null || child.signalCode) return
+  child.kill('SIGTERM')
+  await new Promise((resolve) => child.once('exit', resolve))
+}
+
+/** Sends a STUN binding request and resolves when something answers. */
+const answersStun = (port) =>
+  new Promise((resolve) => {
+    const socket = createSocket('udp4')
+    const done = (answered) => {
+      clearTimeout(timer)
+      socket.close()
+      resolve(answered)
+    }
+    const timer = setTimeout(done, 300, false)
+    socket.once('message', () => done(true))
+    socket.once('error', () => done(false))
+    socket.send(Buffer.concat([Buffer.from('000100002112a442', 'hex'), randomBytes(12)]), port, '127.0.0.1')
+  })
+
+/** A stand-in for S3. It does not check signatures, so it cannot show that a bucket is private. */
+async function s3Server(log) {
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const child = spawn(PYTHON, ['-m', 'moto.server', '-H', '127.0.0.1', '-p', String(port)], { cwd: BACKEND, stdio: ['ignore', log, log] })
+  await waitFor(async () => (await fetch(url)).status < 500, 'the storage stand-in')
+  const bucket = `${url}/vaani-test`
+  const createBucket = async () => assert.ok((await fetch(bucket, { method: 'PUT' })).ok)
+  await createBucket()
+  return {
+    url,
+    createBucket,
+    env: { S3_BUCKET: 'vaani-test', S3_ENDPOINT: url, S3_REGION: 'us-east-1', S3_ACCESS_KEY_ID: 'test', S3_SECRET_ACCESS_KEY: 'test-only' },
+    keys: async () => [...(await (await fetch(`${bucket}?list-type=2`)).text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]),
+    /** Uploads fail while the bucket is away. */
+    removeBucket: async () => {
+      // Deleting needs a signed request, so ask the same library the service uses.
+      execFileSync(PYTHON, ['-c', `import boto3
+b = boto3.resource('s3', endpoint_url='${url}', region_name='us-east-1', aws_access_key_id='test', aws_secret_access_key='test-only').Bucket('vaani-test')
+b.objects.all().delete()
+b.delete()`])
+    },
+    stop: () => ended(child),
+  }
+}
+
 export async function start(settings = {}) {
   const database = await createDatabase()
   setupDatabase(database.url)
@@ -56,6 +144,13 @@ export async function start(settings = {}) {
   await db.connect()
   const data = mkdtempSync(path.join(tmpdir(), 'vaani-test-'))
   const log = openSync(path.join(data, 'servers.log'), 'a')
+  const redis = await redisServer(path.join(data, 'redis'))
+  const { voiceEnv = {}, s3 = false, turn, ...appSettings } = settings
+  // turn: the secret the relay expects. The voice service is told `turn.secret`.
+  const relay = turn ? await turnServer(log, turn.serverSecret ?? turn.secret) : null
+  if (relay) Object.assign(voiceEnv, { TURN_URLS: relay.url, TURN_SECRET: turn.secret })
+  const storage = s3 ? await s3Server(log) : null
+  Object.assign(voiceEnv, storage?.env)
   const env = {
     ...process.env,
     DATABASE_URL: database.url,
@@ -66,30 +161,45 @@ export async function start(settings = {}) {
     MAIL_OUTBOX: path.join(data, 'mail'),
     RESEND_API_KEY: '',
     OWNER_USER_ID: 'nobody',
-    ...settings,
+    JOB_POLL_MS: '200',
+    JOB_RETRY_SECONDS: '0.3',
+    JOB_MAX_ATTEMPTS: '3',
+    ...appSettings,
   }
-  let app, voice
+  let app
+  const voices = {}
+  const ports = { a: 8799, b: 8798 }
+  // The first voice service keeps its files in the test folder, the others in a folder inside it.
+  const folder = (name) => (name === 'a' ? data : path.join(data, name))
 
   const launchApp = async () => {
     app = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', '3100'], { cwd: FRONTEND, env, stdio: ['ignore', log, log] })
     await waitFor(async () => (await fetch(`${APP}/login`)).ok, 'the website')
   }
-  const launchVoice = async () => {
-    voice = spawn(PYTHON, ['tests/fake_voice.py'], {
+  const launchVoice = async (name = 'a', extra = {}) => {
+    mkdirSync(folder(name), { recursive: true })
+    voices[name] = spawn(PYTHON, ['tests/fake_voice.py'], {
       cwd: BACKEND,
       stdio: ['ignore', log, log],
       env: {
         ...process.env,
-        VOICE_PORT: '8799',
+        VOICE_PORT: String(ports[name]),
         APP_URL: 'http://127.0.0.1:3100',
         VOICE_SERVICE_SECRET: SECRET,
         SARVAM_API_KEY: 'test-only',
-        VOICE_DATA: data,
+        VOICE_DATA: folder(name),
+        REDIS_URL: redis.url,
+        WORKER_ID: name,
         RETRY_SECONDS: '1',
         CONNECT_SECONDS: '4',
+        BEAT_SECONDS: '0.3',
+        WORKER_SECONDS: '2',
+        LEASE_SECONDS: '4',
+        ...voiceEnv,
+        ...extra,
       },
     })
-    await waitFor(async () => (await fetch(`${VOICE}/live/transcript/x`)).status === 403, 'the voice service')
+    await waitFor(async () => (await fetch(`http://127.0.0.1:${ports[name]}/health/ready`)).ok, `voice service ${name}`)
   }
   const kill = async (child, signal = 'SIGTERM') => {
     if (!child || child.exitCode !== null || child.signalCode) return
@@ -97,7 +207,7 @@ export async function start(settings = {}) {
     await new Promise((resolve) => child.once('exit', resolve))
   }
 
-  for (const port of [APP, VOICE]) {
+  for (const port of [APP, VOICE, 'http://127.0.0.1:8798']) {
     if (await fetch(port).catch(() => null)) throw new Error(`Something already listens on ${port}`)
   }
   await launchApp()
@@ -212,10 +322,10 @@ export async function start(settings = {}) {
   }
 
   /** Runs the scripted browser. Resolves when it has left. */
-  function call(who, { mode = 'close', hold = 4, leadId } = {}) {
+  function call(who, { mode = 'close', hold = 4, leadId, relay = false } = {}) {
     const child = spawn(
       PYTHON,
-      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, body: { callerId: who.callerId, leadId } })],
+      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, relay, body: { callerId: who.callerId, leadId } })],
       { cwd: BACKEND, stdio: ['ignore', 'pipe', log] },
     )
     const output = []
@@ -232,7 +342,13 @@ export async function start(settings = {}) {
         if ('connected' in line) connected(line.connected)
       }
     })
-    return { started, audio, left: new Promise((resolve) => child.once('exit', resolve)), output }
+    const left = new Promise((resolve) => child.once('exit', resolve))
+    // A refused or broken call never connects: say so instead of waiting for ever.
+    left.then(() => {
+      first({})
+      connected(false)
+    })
+    return { started, audio, left, output }
   }
 
   /** The saved call once the voice service has reported it and the summary is done. */
@@ -270,6 +386,8 @@ export async function start(settings = {}) {
   return {
     db,
     data,
+    databaseUrl: database.url,
+    secret: SECRET,
     rows,
     one,
     request,
@@ -290,13 +408,20 @@ export async function start(settings = {}) {
     summaries: () => lines('summaries.log').length,
     failSummaries: (on) => (on ? writeFileSync(path.join(data, 'summary-fails'), '') : rmSync(path.join(data, 'summary-fails'), { force: true })),
     recording: (sessionId) => path.join(data, 'recordings', `${sessionId}.wav`),
-    stopVoice: (signal) => kill(voice, signal),
+    redis,
+    storage,
+    folder,
+    voice: (path, name = 'a') => request(`http://127.0.0.1:${ports[name]}${path}`, { headers: { 'X-Voice-Secret': SECRET } }),
+    stopVoice: (signal, name = 'a') => kill(voices[name], signal),
     startVoice: launchVoice,
     stopApp: () => kill(app),
     startApp: launchApp,
     async stop() {
-      await kill(voice)
+      for (const child of Object.values(voices)) await kill(child)
       await kill(app)
+      await redis.stop()
+      await storage?.stop()
+      await relay?.stop()
       await db.end()
       await database.drop()
       if (process.env.KEEP_TEST_DATA) console.log('test data kept in', data)
