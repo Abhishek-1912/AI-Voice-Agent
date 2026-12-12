@@ -8,3 +8,10 @@ export function clockTime(minute: number) {
 export function timeValue(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
 }
+
+/** Monday first: day i is closed when bit i of closedDays is set. */
+export const weekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+export function closedDayNames(closedDays: number) {
+  return weekDays.filter((_, i) => closedDays & (1 << i))
+}

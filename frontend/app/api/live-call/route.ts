@@ -1,7 +1,7 @@
 import { and, eq, gte, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { aiCallers, appointments, calls, leads, workspaces, type TranscriptLine } from '@/lib/db/schema'
-import { clockTime } from '@/lib/hours'
+import { clockTime, closedDayNames } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
 
 const languageCodes: Record<string, string> = { Telugu: 'te-IN', Hindi: 'hi-IN', English: 'en-IN' }
@@ -127,6 +127,7 @@ export async function POST(request: Request) {
     const facts = [
       `Business name: ${business.name}`,
       `Working hours: ${clockTime(business.opens)} to ${clockTime(business.closes)}`,
+      `Weekly holiday: ${closedDayNames(business.closedDays).join(', ') || 'none, open all days'}`,
       business.address && `Address: ${business.address}`,
       business.fees && `Fees and prices: ${business.fees}`,
       business.info && `Other: ${business.info}`,
@@ -146,6 +147,7 @@ export async function POST(request: Request) {
       instructions: `${caller.instructions}${collect}${about}\n\nBusiness information. Answer the caller's questions from this and never guess beyond it:\n${facts}`,
       opens: business.opens,
       closes: business.closes,
+      closedDays: business.closedDays,
       booked: booked.map((a) => a.startsAt.toISOString()),
     })
     if (!response.ok) return fail('Could not start the call', response.status === 429 ? 429 : 502)

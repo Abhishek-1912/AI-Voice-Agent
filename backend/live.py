@@ -96,6 +96,13 @@ class Guard(FrameProcessor):
             except Exception as error:
                 print("time check failed:", error)
                 wanted = None
+            # The caller named no day, so keep the day we were already talking about.
+            if wanted and not sarvam.named_day(history[-1]["content"], now):
+                others = self.call.get("others", []) if offered else []
+                days = {slot.date() for slot in others} or ({self.call["slot"].date()} if self.call["slot"] else set())
+                if len(days) == 1 and not (sarvam.TODAY.search(history[-1]["content"]) or sarvam.TOMORROW.search(history[-1]["content"])):
+                    day = days.pop()
+                    wanted = wanted.replace(year=day.year, month=day.month, day=day.day)
             # We offered other times; unless the caller picked one, they still want what they asked for.
             if wanted and slots.start_of(wanted) in self.call.get("others", []) and not CHOSE.search(history[-1]["content"]):
                 wanted = self.call["refused"].replace(year=wanted.year, month=wanted.month, day=wanted.day)
@@ -229,6 +236,7 @@ class Offer(BaseModel):
     instructions: str = Field(max_length=12000)
     opens: int = Field(540, ge=0, le=1440)
     closes: int = Field(1260, ge=0, le=1440)
+    closedDays: int = Field(0, ge=0, le=126)
     booked: list[datetime] = Field(default_factory=list, max_length=500)
 
 
@@ -244,7 +252,7 @@ async def offer(body: Offer):
         calls.pop(next(iter(calls)))
     booked = {slots.start_of(t) for t in body.booked}
     call = calls[body.sessionId] = {
-        "lines": [], "task": None, "done": False, "hours": (body.opens, body.closes), "booked": booked, "slot": None, "saying": ""
+        "lines": [], "task": None, "done": False, "hours": (body.opens, body.closes, body.closedDays), "booked": booked, "slot": None, "saying": ""
     }
 
     async def start(connection):

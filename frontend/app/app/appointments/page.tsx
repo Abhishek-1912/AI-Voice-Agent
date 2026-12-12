@@ -6,7 +6,7 @@ import { AppointmentForm } from '@/components/workspace/appointment-form'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
 import { db } from '@/lib/db'
 import { appointments, workspaces } from '@/lib/db/schema'
-import { clockTime } from '@/lib/hours'
+import { clockTime, closedDayNames } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
 
 const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -32,7 +32,7 @@ export default async function AppointmentsPage() {
     <>
       <PageHeader
         title="Appointments"
-        description={`Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.`}
+        description={`Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.${hours.closedDays ? ` Closed: ${closedDayNames(hours.closedDays).join(', ')}.` : ''}`}
       />
       <Panel title="Add an appointment">
         <AppointmentForm />

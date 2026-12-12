@@ -95,3 +95,5 @@ alter table workspaces add column if not exists fees text not null default '';
 alter table workspaces add column if not exists info text not null default '';
 alter table workspaces add column if not exists opens integer not null default 540;
 alter table workspaces add column if not exists closes integer not null default 1260;
+-- Weekly holidays as bits: Monday = 1, Tuesday = 2, ... Sunday = 64.
+alter table workspaces add column if not exists closed_days integer not null default 0;

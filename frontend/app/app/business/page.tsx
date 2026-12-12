@@ -16,7 +16,7 @@ export default async function BusinessPage() {
     <>
       <PageHeader title="Business info" description="Your AI caller answers callers from this. It takes appointments only inside your working hours." />
       <Panel title="About your business">
-        <BusinessForm address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} />
+        <BusinessForm address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} closedDays={row.closedDays} />
       </Panel>
     </>
   )

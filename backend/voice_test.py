@@ -77,7 +77,7 @@ def speech_to_text(audio, mime, language):
 
 
 # Only then is it worth asking the model which time the caller wants.
-TIME_WORDS = re.compile(r"\d|గంట|ఒంటి|ఉదయం|మధ్యాహ్న|సాయంత్ర|రాత్రి|రేప|ఈ ?రోజ|ఇవాళ|बजे|सुबह|शाम|रात|आज|कल|o.?clock|\b[ap]\.?m\b|today|tomorrow", re.I)
+TIME_WORDS = re.compile(r"\d|గంట|ఒంటి|ఉదయం|మధ్యాహ్న|సాయంత్ర|రాత్రి|రేప|వారం|वार|(?:mon|tues|wednes|thurs|fri|satur|sun)day|ఈ ?రోజ|ఇవాళ|बजे|सुबह|शाम|रात|आज|कल|o.?clock|\b[ap]\.?m\b|today|tomorrow", re.I)
 
 
 TODAY = re.compile(r"ఈ ?రోజ|ఇవాళ|आज|today", re.I)
@@ -88,6 +88,26 @@ WHICH_DAY = {
     "hi-IN": "आज या कल? आपको किस दिन चाहिए?",
     "en-IN": "Today or tomorrow? Which day would you like?",
 }
+
+
+# Monday first, the same order as datetime.weekday().
+WEEKDAY_NAMES = [
+    re.compile(pattern, re.I)
+    for pattern in (
+        r"సోమ ?వార|सोमवार|monday", r"మంగళ ?వార|मंगलवार|tuesday", r"బుధ ?వార|बुधवार|wednesday",
+        r"గురు ?వార|गुरुवार|thursday", r"శుక్ర ?వార|शुक्रवार|friday", r"శని ?వార|शनिवार|saturday",
+        r"ఆది ?వార|रविवार|sunday",
+    )
+]
+
+
+def named_day(line, now):
+    """The date a line names, or None if it names no day or more than one. Code works it out, not the model."""
+    days = [now.date()] if TODAY.search(line) else []
+    if TOMORROW.search(line):
+        days.append(now.date() + timedelta(days=1))
+    days += [now.date() + timedelta(days=(i - now.weekday()) % 7) for i, name in enumerate(WEEKDAY_NAMES) if name.search(line)]
+    return days[0] if len(days) == 1 else None
 
 
 def both_days(line):
@@ -117,6 +137,7 @@ def asked_time(history, now):
     """The date and time the caller wants now, or None. The model only reads it; code compares it."""
     system = (
         f"Today is {now:%A}, {now:%Y-%m-%d}. Tomorrow is {now + timedelta(days=1):%Y-%m-%d}. "
+        f"Coming days: {', '.join(f'{now + timedelta(days=i):%A %Y-%m-%d}' for i in range(2, 8))}. "
         "Read the whole phone conversation and work out the appointment or callback day and time the caller wants now. "
         "Combine what they said in different messages, for example a time said earlier and a day said later. "
         "Later corrections replace earlier words. "
@@ -137,11 +158,11 @@ def asked_time(history, now):
             data = json.loads(found.group())
             wanted = datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=IST)
             # A day the caller just named wins over the model's reading.
-            last = history[-1]["content"]
-            today, tomorrow = bool(TODAY.search(last)), bool(TOMORROW.search(last))
-            if today != tomorrow:
-                day = now.date() + timedelta(days=int(tomorrow))
+            day = named_day(history[-1]["content"], now)
+            if day:
                 wanted = wanted.replace(year=day.year, month=day.month, day=day.day)
+                if day == now.date() and wanted < now and not TODAY.search(history[-1]["content"]):
+                    wanted += timedelta(days=7)  # "Saturday" said on a Saturday, after that time
             return wanted
         except (AttributeError, KeyError, TypeError, ValueError):
             continue

@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
-import { clockTime } from '@/lib/hours'
+import { clockTime, weekDays } from '@/lib/hours'
 import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
 import { requireWorkspace } from '@/lib/workspace'
@@ -48,6 +48,8 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
     const opens = halfHour(text(form, 'opens', 5, true))
     const closes = halfHour(text(form, 'closes', 5, true))
     if (closes <= opens) throw new Error('Closing time must be after opening time')
+    const closedDays = weekDays.reduce((bits, day, i) => (form.get(`closed-${day}`) ? bits | (1 << i) : bits), 0)
+    if (closedDays === 127) throw new Error('Keep at least one day open')
     await db
       .update(workspaces)
       .set({
@@ -56,6 +58,7 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
         info: text(form, 'info', 1500),
         opens,
         closes,
+        closedDays,
       })
       .where(eq(workspaces.id, workspace.id))
   } catch (e) {
@@ -73,10 +76,13 @@ export async function addAppointment(_prev: FormState, form: FormData): Promise<
     const startsAt = new Date(`${text(form, 'startsAt', 16, true)}:00+05:30`)
     if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() < Date.now()) throw new Error('Choose a time in the future')
     const [hour, minute] = String(form.get('startsAt')).slice(11).split(':').map(Number)
-    const [{ opens, closes }] = await db
-      .select({ opens: workspaces.opens, closes: workspaces.closes })
+    const [{ opens, closes, closedDays }] = await db
+      .select({ opens: workspaces.opens, closes: workspaces.closes, closedDays: workspaces.closedDays })
       .from(workspaces)
       .where(eq(workspaces.id, workspace.id))
+    // getUTCDay on the plain date: Sunday is 0, so shift to Monday first.
+    const day = (new Date(String(form.get('startsAt')).slice(0, 10)).getUTCDay() + 6) % 7
+    if (closedDays & (1 << day)) throw new Error(`You are closed on ${weekDays[day]}s`)
     const start = hour * 60 + minute
     if (minute % 30 !== 0 || start < opens || start + 30 > closes)
       throw new Error(`Choose ${clockTime(opens)} to ${clockTime(closes)}, on the hour or half hour`)

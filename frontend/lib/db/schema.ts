@@ -14,6 +14,7 @@ export const workspaces = pgTable('workspaces', {
   info: text('info').notNull().default(''),
   opens: integer('opens').notNull().default(540),
   closes: integer('closes').notNull().default(1260),
+  closedDays: integer('closed_days').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
