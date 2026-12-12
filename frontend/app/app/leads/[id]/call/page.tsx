@@ -1,0 +1,76 @@
+import { and, eq } from 'drizzle-orm'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { buttonVariants } from '@/components/ui/button'
+import { PageHeader, Panel } from '@/components/workspace/primitives'
+import { TestCall } from '@/components/workspace/test-call'
+import { db } from '@/lib/db'
+import { leads } from '@/lib/db/schema'
+import { getAiCallers } from '@/lib/db/queries'
+import { cn } from '@/lib/utils'
+import { requireWorkspace } from '@/lib/workspace'
+
+export default async function CallLeadPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ caller?: string }>
+}) {
+  const workspace = await requireWorkspace()
+  const id = Number((await params).id)
+  if (!Number.isInteger(id) || id <= 0) notFound()
+  const [lead] = await db.select().from(leads).where(and(eq(leads.id, id), eq(leads.workspaceId, workspace.id)))
+  if (!lead) notFound()
+
+  const callers = await getAiCallers()
+  const wanted = Number((await searchParams).caller)
+  const caller = callers.find((c) => c.id === wanted) ?? callers[0]
+  const blocked =
+    lead.stage === 'Do Not Contact'
+      ? 'This person asked not to be contacted.'
+      : lead.consent !== 'Verified'
+        ? 'This lead has no verified consent, so it cannot be called.'
+        : ''
+
+  return (
+    <>
+      <PageHeader title={`Call ${lead.name}`} description={`${lead.phone}${lead.interest ? ` · ${lead.interest}` : ''}`} />
+      <Panel title="Which AI caller?">
+        {!caller ? (
+          <p className="p-5 text-sm">
+            <Link href="/app/agents" className="text-primary hover:underline">
+              Create an AI caller first
+            </Link>
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2 p-5">
+              {callers.map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/app/leads/${lead.id}/call?caller=${c.id}`}
+                  className={cn(buttonVariants({ variant: c.id === caller.id ? 'default' : 'outline', size: 'sm' }))}
+                >
+                  {c.name}
+                </Link>
+              ))}
+            </div>
+            {blocked ? (
+              <p role="alert" className="px-5 pb-5 text-sm text-destructive">
+                {blocked}
+              </p>
+            ) : (
+              <>
+                <p className="px-5 pb-3 text-sm text-muted-foreground">
+                  This is a browser test: you play {lead.name}. No phone rings yet.
+                </p>
+                <TestCall key={caller.id} callerId={caller.id} leadId={lead.id} />
+              </>
+            )}
+          </>
+        )}
+      </Panel>
+    </>
+  )
+}

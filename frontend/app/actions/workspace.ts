@@ -1,0 +1,159 @@
+'use server'
+
+import { and, eq, sql } from 'drizzle-orm'
+import { revalidatePath } from 'next/cache'
+import { db } from '@/lib/db'
+import { aiCallers, calls, leads } from '@/lib/db/schema'
+import { leadStages, type LeadStage } from '@/lib/demo-data'
+import { callerLanguages } from '@/lib/templates'
+import { indianMobile, readLeads } from '@/lib/leads-import'
+import { requireWorkspace } from '@/lib/workspace'
+
+export type FormState = { ok: boolean; error?: string; message?: string }
+
+const consentValues = ['Verified', 'Missing', 'Revoked'] as const
+const directions = ['Inbound', 'Outbound'] as const
+const callStatuses = ['Completed', 'Transferred', 'No answer', 'Busy', 'Failed'] as const
+
+function text(form: FormData, key: string, max: number, required = false) {
+  const raw = form.get(key)
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (required && !value) throw new Error(`${key} is required`)
+  if (value.length > max) throw new Error(`${key} must be at most ${max} characters`)
+  return value
+}
+
+function oneOf<T extends string>(value: string, allowed: readonly T[], label: string): T {
+  if (!(allowed as readonly string[]).includes(value)) throw new Error(`Invalid ${label}`)
+  return value as T
+}
+
+function phone(form: FormData) {
+  const value = text(form, 'phone', 24, true)
+  if (!/^\+?[0-9•\s-]{6,24}$/.test(value)) throw new Error('Enter a valid phone number')
+  return value
+}
+
+export async function createLead(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  try {
+    const mobile = indianMobile(phone(form))
+    if (!mobile) throw new Error('Enter a 10-digit mobile number')
+    const added = await db.insert(leads).values({
+      workspaceId: workspace.id,
+      name: text(form, 'name', 120, true),
+      phone: mobile,
+      source: text(form, 'source', 60) || 'Manual entry',
+      stage: oneOf(text(form, 'stage', 40) || 'New', leadStages, 'stage'),
+      owner: text(form, 'owner', 80) || 'Unassigned',
+      budget: text(form, 'budget', 60) || null,
+      interest: text(form, 'interest', 120) || null,
+      consent: oneOf(text(form, 'consent', 20) || 'Missing', consentValues, 'consent'),
+    })
+      .onConflictDoNothing()
+      .returning({ id: leads.id })
+    if (added.length === 0) throw new Error('This phone number is already in your list')
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not save lead' }
+  }
+  revalidatePath('/app/leads')
+  return { ok: true, message: 'Lead saved' }
+}
+
+export async function updateLeadStage(id: number, stage: LeadStage) {
+  const workspace = await requireWorkspace()
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid lead')
+  const next = oneOf(stage, leadStages, 'stage')
+  await db
+    .update(leads)
+    .set({ stage: next, lastActivity: `Stage → ${next}`, updatedAt: sql`now()` })
+    .where(and(eq(leads.id, id), eq(leads.workspaceId, workspace.id)))
+  revalidatePath('/app/leads')
+}
+
+export async function logCall(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  try {
+    const minutes = Number(text(form, 'minutes', 6) || '0')
+    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 240) throw new Error('Duration must be 0–240 minutes')
+    const contact = text(form, 'contact', 120, true)
+    const status = oneOf(text(form, 'status', 20, true), callStatuses, 'status')
+    const outcome = text(form, 'outcome', 160, true)
+
+    await db.insert(calls).values({
+      workspaceId: workspace.id,
+      contact,
+      phone: phone(form),
+      direction: oneOf(text(form, 'direction', 10, true), directions, 'direction'),
+      language: text(form, 'language', 40) || 'English',
+      durationSec: Math.round(minutes * 60),
+      status,
+      outcome,
+      campaign: text(form, 'campaign', 120) || null,
+      summary: text(form, 'summary', 2000),
+    })
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not save call' }
+  }
+  revalidatePath('/app/calls')
+  revalidatePath('/app')
+  return { ok: true, message: 'Call logged' }
+}
+
+export async function saveAiCaller(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  try {
+    const id = Number(text(form, 'id', 12) || '0')
+    if (!Number.isInteger(id) || id < 0) throw new Error('Invalid AI caller')
+    const values = {
+      name: text(form, 'name', 120, true),
+      language: oneOf(text(form, 'language', 20, true), callerLanguages, 'language'),
+      greeting: text(form, 'greeting', 400, true),
+      instructions: text(form, 'instructions', 4000, true),
+      collect: text(form, 'collect', 500),
+    }
+    if (id === 0) {
+      await db.insert(aiCallers).values({ ...values, workspaceId: workspace.id })
+    } else {
+      const saved = await db
+        .update(aiCallers)
+        .set({ ...values, updatedAt: sql`now()` })
+        .where(and(eq(aiCallers.id, id), eq(aiCallers.workspaceId, workspace.id)))
+        .returning({ id: aiCallers.id })
+      if (saved.length === 0) throw new Error('AI caller not found')
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
+  }
+  revalidatePath('/app/agents')
+  revalidatePath('/app')
+  return { ok: true, message: 'Saved' }
+}
+
+export type ImportState = FormState & { rejected?: string[] }
+
+export async function importLeads(_prev: ImportState, form: FormData): Promise<ImportState> {
+  const workspace = await requireWorkspace()
+  try {
+    const file = form.get('file')
+    if (!(file instanceof File) || file.size === 0) throw new Error('Choose a CSV file')
+    if (file.size > 500_000) throw new Error('The file is too big. Keep it under 500 KB.')
+    const { rows, rejected, repeated } = readLeads(await file.text())
+
+    const added = rows.length
+      ? await db
+          .insert(leads)
+          .values(rows.map((r) => ({ ...r, workspaceId: workspace.id, source: 'CSV upload' })))
+          .onConflictDoNothing()
+          .returning({ id: leads.id })
+      : []
+    revalidatePath('/app/leads')
+    revalidatePath('/app')
+    const duplicates = repeated + rows.length - added.length
+    return { ok: true, message: `Added ${added.length}. Duplicates skipped: ${duplicates}. Rejected: ${rejected.length}.`, rejected: rejected.slice(0, 20) }
+  } catch (e) {
+    console.error('lead import failed', e)
+    const message = e instanceof Error && !e.message.startsWith('Failed query') ? e.message : 'Could not read the file'
+    return { ok: false, error: message }
+  }
+}

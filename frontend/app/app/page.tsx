@@ -1,0 +1,157 @@
+import Link from 'next/link'
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Circle } from 'lucide-react'
+import { buttonVariants } from '@/components/ui/button'
+import { Badge, PageHeader, Panel, statusTone } from '@/components/workspace/primitives'
+import { formatDuration, formatINR, leadStages } from '@/lib/demo-data'
+import { getAiCallers, getCalls, getLeads } from '@/lib/db/queries'
+import { cn } from '@/lib/utils'
+import { requireWorkspace } from '@/lib/workspace'
+
+export default async function OverviewPage() {
+  const workspace = await requireWorkspace()
+  const [callers, leads, calls] = await Promise.all([getAiCallers(), getLeads(), getCalls()])
+
+  const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
+  const kpis = [
+    { label: 'Calls', value: String(calls.length), note: 'All saved calls, tests included' },
+    { label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
+    { label: 'Leads', value: String(leads.length), note: 'In your list' },
+    { label: 'AI callers', value: String(callers.length), note: 'Saved' },
+  ]
+  const cost = calls.reduce((sum, c) => sum + c.cost, 0)
+
+  const funnel = leadStages
+    .filter((stage) => stage !== 'Do Not Contact' && stage !== 'Lost')
+    .map((label) => ({ label, value: leads.filter((l) => l.stage === label).length }))
+  const max = Math.max(...funnel.map((f) => f.value), 1)
+  const noConsent = leads.filter((l) => l.consent !== 'Verified').length
+
+  const checklist = [
+    { label: 'Create your account', done: true },
+    { label: 'Create an AI caller', done: callers.length > 0 },
+    { label: 'Make a test call', done: calls.length > 0 },
+    { label: 'Add your first lead', done: leads.length > 0 },
+    { label: 'Get a phone number (not available yet)', done: false },
+  ]
+
+  return (
+    <>
+      <PageHeader
+        title={`Hello, ${workspace.userName}`}
+        description={workspace.name}
+        actions={
+          <>
+            <Link href="/app/leads" className={cn(buttonVariants({ variant: 'outline', size: 'lg' }))}>
+              Add lead
+            </Link>
+            <Link href="/app/agents" className={cn(buttonVariants({ size: 'lg' }))}>
+              Create AI caller
+            </Link>
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {kpis.map((k) => (
+          <div key={k.label} className="flex flex-col gap-1 rounded-xl border border-border bg-card p-5">
+            <p className="text-xs text-muted-foreground">{k.label}</p>
+            <p className="font-mono text-3xl font-semibold tracking-tight">{k.value}</p>
+            <p className="text-xs text-muted-foreground">{k.note}</p>
+          </div>
+        ))}
+        <div className="flex flex-col gap-1 rounded-xl bg-ink p-5 text-ink-foreground">
+          <p className="text-xs text-ink-foreground/70">Call cost charged</p>
+          <p className="font-mono text-3xl font-semibold tracking-tight">{formatINR(cost)}</p>
+          <p className="mt-auto text-xs text-signal">Payments are not built yet</p>
+        </div>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+        <Panel title="Leads by stage">
+          <ol className="flex flex-col gap-3 p-5">
+            {funnel.map((f) => (
+              <li key={f.label} className="grid grid-cols-[9rem_1fr_3rem] items-center gap-3 text-sm">
+                <span className="text-muted-foreground">{f.label}</span>
+                <span className="h-6 overflow-hidden rounded bg-muted">
+                  <span className="block h-full rounded bg-primary" style={{ width: `${(f.value / max) * 100}%` }} />
+                </span>
+                <span className="text-right font-mono">{f.value}</span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+
+        <div className="flex flex-col gap-6">
+          <Panel title="Alerts">
+            {noConsent > 0 ? (
+              <p className="flex gap-3 px-5 py-3.5 text-sm">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+                {noConsent} lead(s) without verified consent. They must not be called.
+              </p>
+            ) : (
+              <p className="px-5 py-3.5 text-sm text-muted-foreground">Nothing needs attention.</p>
+            )}
+          </Panel>
+          <Panel
+            title="Setup checklist"
+            action={
+              <span className="font-mono text-xs text-muted-foreground">
+                {checklist.filter((c) => c.done).length}/{checklist.length}
+              </span>
+            }
+          >
+            <ul className="flex flex-col gap-2.5 p-5">
+              {checklist.map((c) => (
+                <li key={c.label} className="flex items-center gap-2.5 text-sm">
+                  {c.done ? (
+                    <CheckCircle2 className="size-4 text-primary" aria-label="Done" />
+                  ) : (
+                    <Circle className="size-4 text-muted-foreground" aria-label="To do" />
+                  )}
+                  <span className={c.done ? 'text-muted-foreground line-through' : ''}>{c.label}</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </div>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+        <Panel
+          title="Recent calls"
+          action={
+            <Link href="/app/calls" className="flex items-center gap-1 text-xs text-primary hover:underline">
+              View all <ArrowUpRight className="size-3" aria-hidden="true" />
+            </Link>
+          }
+        >
+          {calls.length === 0 && <p className="p-5 text-sm text-muted-foreground">No calls yet.</p>}
+          <ul className="divide-y divide-border">
+            {calls.slice(0, 5).map((c) => (
+              <li key={c.id} className="flex items-center gap-4 px-5 py-3 text-sm">
+                <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">{c.startedAt.split(', ')[1]}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{c.contact}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{c.outcome}</span>
+                </span>
+                <span className="hidden font-mono text-xs text-muted-foreground sm:block">{formatDuration(c.durationSec)}</span>
+                <Badge tone={statusTone(c.status)}>{c.status}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel title="AI callers">
+          {callers.length === 0 && <p className="p-5 text-sm text-muted-foreground">None yet.</p>}
+          <ul className="divide-y divide-border">
+            {callers.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-2 px-5 py-3.5 text-sm">
+                <span className="truncate font-medium">{c.name}</span>
+                <Badge>{c.language}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      </div>
+    </>
+  )
+}

@@ -1,0 +1,229 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { LogCallForm } from "@/components/workspace/log-call-form";
+import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
+import { formatDuration, formatINR, type CallRecord } from "@/lib/demo-data";
+import { cn } from "@/lib/utils";
+
+export function CallExplorer({ calls }: { calls: CallRecord[] }) {
+  const [selectedId, setSelectedId] = useState<number | undefined>(
+    calls[0]?.id,
+  );
+  const [logging, setLogging] = useState(false);
+  const [filter, setFilter] = useState<"All" | "Inbound" | "Outbound">("All");
+  const list = calls.filter((c) => filter === "All" || c.direction === filter);
+  const call = calls.find((c) => c.id === selectedId) ?? calls[0];
+
+  const toolbar = logging ? (
+    <LogCallForm onDone={() => setLogging(false)} />
+  ) : (
+    <div className="flex justify-end">
+      <Button size="lg" onClick={() => setLogging(true)}>
+        <Plus data-icon="inline-start" /> Log call
+      </Button>
+    </div>
+  );
+
+  if (!call) {
+    return (
+      <>
+        {toolbar}
+        <Panel>
+          <p className="p-10 text-center text-sm text-muted-foreground">
+            No calls yet — log your first one.
+          </p>
+        </Panel>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {toolbar}
+      <div className="grid gap-6 xl:grid-cols-[24rem_1fr]">
+        <Panel>
+          <div
+            className="flex gap-1 border-b border-border p-2"
+            role="group"
+            aria-label="Filter by direction"
+          >
+            {(["All", "Inbound", "Outbound"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filter === f}
+                onClick={() => setFilter(f)}
+                className={cn(
+                  "flex-1 rounded-md px-3 py-1.5 text-sm",
+                  filter === f
+                    ? "bg-muted font-medium"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+          <ul className="divide-y divide-border">
+            {list.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(c.id);
+                  }}
+                  aria-current={c.id === call.id}
+                  className={cn(
+                    "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors",
+                    c.id === call.id ? "bg-primary/5" : "hover:bg-muted/60",
+                  )}
+                >
+                  {c.direction === "Inbound" ? (
+                    <ArrowDownLeft
+                      className="mt-0.5 size-4 shrink-0 text-primary"
+                      aria-label="Inbound"
+                    />
+                  ) : (
+                    <ArrowUpRight
+                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      aria-label="Outbound"
+                    />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium">
+                        {c.contact}
+                      </span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {c.startedAt.split(", ")[1]}
+                      </span>
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {c.outcome}
+                    </span>
+                    <span className="mt-1.5 flex items-center gap-2">
+                      <Badge tone={statusTone(c.status)}>{c.status}</Badge>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {c.language} · {formatDuration(c.durationSec)}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <div className="flex flex-col gap-6">
+          <Panel>
+            <div className="flex flex-col gap-4 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    CL-{call.id}
+                  </p>
+                  <h2 className="text-xl font-semibold">{call.contact}</h2>
+                  <p className="text-sm text-muted-foreground">
+                    {call.phone} · {call.direction} · {call.agent}{" "}
+                    {call.agentVersion}
+                  </p>
+                </div>
+                <Badge tone={statusTone(call.status)} className="text-sm">
+                  {call.outcome}
+                </Badge>
+              </div>
+              <dl className="grid grid-cols-2 gap-4 rounded-lg bg-muted p-4 font-mono text-xs md:grid-cols-4">
+                <div>
+                  <dt className="text-muted-foreground">Started</dt>
+                  <dd>{call.startedAt}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Duration</dt>
+                  <dd>{formatDuration(call.durationSec)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Cost</dt>
+                  <dd>{formatINR(call.cost)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Campaign</dt>
+                  <dd className="truncate">
+                    {call.campaign ?? "Inbound line"}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-muted-foreground">Call audio is not recorded yet.</p>
+            </div>
+          </Panel>
+
+          <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+            <Panel title="Transcript">
+              {call.transcript.length ? (
+                <ol className="flex flex-col gap-4 p-5">
+                  {call.transcript.map((t, i) => (
+                    <li
+                      key={i}
+                      className="grid grid-cols-[3rem_1fr] gap-3 text-sm"
+                    >
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {t.t}
+                      </span>
+                      <p className="leading-relaxed">
+                        <span
+                          className={cn(
+                            "mr-2 font-mono text-xs font-semibold",
+                            t.speaker === "AI"
+                              ? "text-primary"
+                              : "text-foreground",
+                          )}
+                        >
+                          {t.speaker}
+                        </span>
+                        {t.text}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="p-5 text-sm text-muted-foreground">
+                  {call.durationSec === 0
+                    ? "No transcript — call was not connected."
+                    : "Transcript unavailable for this call (marked by system, not silently missing)."}
+                </p>
+              )}
+            </Panel>
+            <div className="flex flex-col gap-6">
+              <Panel title="Summary">
+                <p className="p-5 text-sm leading-relaxed">{call.summary}</p>
+              </Panel>
+              <Panel title="Extracted fields">
+                {call.fields.length ? (
+                  <dl className="divide-y divide-border">
+                    {call.fields.map((f) => (
+                      <div
+                        key={f.label}
+                        className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"
+                      >
+                        <dt className="text-muted-foreground">{f.label}</dt>
+                        <dd className="text-right">
+                          {f.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="p-5 text-sm text-muted-foreground">
+                    Nothing captured.
+                  </p>
+                )}
+              </Panel>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

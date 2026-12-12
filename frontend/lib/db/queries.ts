@@ -1,0 +1,65 @@
+import 'server-only'
+import { desc, eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { aiCallers, calls, leads } from '@/lib/db/schema'
+import { requireWorkspace } from '@/lib/workspace'
+import type { CallRecord, Lead, LeadStage } from '@/lib/demo-data'
+
+const istFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+function formatIST(date: Date) {
+  const parts = Object.fromEntries(istFormat.formatToParts(date).map((p) => [p.type, p.value]))
+  return `${parts.day} ${parts.month}, ${parts.hour}:${parts.minute}`
+}
+
+export async function getLeads(): Promise<Lead[]> {
+  const { id } = await requireWorkspace()
+  const rows = await db.select().from(leads).where(eq(leads.workspaceId, id)).orderBy(desc(leads.updatedAt), desc(leads.id))
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    phone: r.phone,
+    source: r.source,
+    stage: r.stage as LeadStage,
+    owner: r.owner,
+    budget: r.budget || '—',
+    interest: r.interest || '—',
+    consent: r.consent as Lead['consent'],
+    lastActivity: r.lastActivity || `Added · ${formatIST(r.createdAt)}`,
+  }))
+}
+
+export async function getCalls(): Promise<CallRecord[]> {
+  const { id } = await requireWorkspace()
+  const rows = await db.select().from(calls).where(eq(calls.workspaceId, id)).orderBy(desc(calls.startedAt), desc(calls.id))
+  return rows.map((r) => ({
+    id: r.id,
+    contact: r.contact,
+    phone: r.phone,
+    direction: r.direction as CallRecord['direction'],
+    agent: r.agent,
+    agentVersion: r.agentVersion,
+    language: r.language,
+    durationSec: r.durationSec,
+    status: r.status as CallRecord['status'],
+    outcome: r.outcome,
+    campaign: r.campaign,
+    cost: Number(r.cost),
+    startedAt: formatIST(r.startedAt),
+    summary: r.summary,
+    fields: r.fields,
+    transcript: r.transcript,
+  }))
+}
+
+export async function getAiCallers() {
+  const { id } = await requireWorkspace()
+  return db.select().from(aiCallers).where(eq(aiCallers.workspaceId, id)).orderBy(desc(aiCallers.updatedAt), desc(aiCallers.id))
+}

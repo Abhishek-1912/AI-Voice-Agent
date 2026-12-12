@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice test</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  textarea, select { width: 100%; font: inherit; padding: 8px; box-sizing: border-box; }
+  button { font: inherit; padding: 12px 20px; margin: 8px 8px 8px 0; cursor: pointer; }
+  button:disabled { cursor: default; }
+  #log p { padding: 8px 12px; border-radius: 8px; background: #f1f1f4; }
+  #log p.you { background: #dfe9ff; }
+  small { color: #666; display: block; }
+</style>
+</head>
+<body>
+<h1>Voice test</h1>
+<label>Language
+  <select id="language">
+    <option value="te-IN">Telugu</option>
+    <option value="hi-IN">Hindi</option>
+    <option value="en-IN">English</option>
+  </select>
+</label>
+<label>What should the AI do?
+  <textarea id="instructions" rows="4">You answer calls for City Care Clinic. Find out the patient's name, their problem and the day they want to visit.</textarea>
+</label>
+<button id="start">Start call</button>
+<button id="talk" disabled>Speak</button>
+<div id="status" role="status"></div>
+<div id="log"></div>
+<audio id="player"></audio>
+<script>
+const $ = (id) => document.getElementById(id);
+let history = [], recorder = null, timer = null;
+
+function add(who, text, note) {
+  const p = document.createElement('p');
+  if (who === 'You') p.className = 'you';
+  p.textContent = who + ': ' + text;
+  if (note) { const s = document.createElement('small'); s.textContent = note; p.append(s); }
+  $('log').append(p);
+  p.scrollIntoView();
+}
+
+async function send(extra) {
+  $('talk').disabled = $('start').disabled = true;
+  $('status').textContent = 'Thinking...';
+  try {
+    const response = await fetch('/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: $('language').value, instructions: $('instructions').value, history, ...extra }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (data.heard) { add('You', data.heard); history.push({ role: 'user', content: data.heard }); }
+    const t = data.timings;
+    add('AI', data.reply, t.listen === undefined ? '' : `listen ${t.listen}s, think ${t.think}s, speak ${t.speak}s`);
+    history.push({ role: 'assistant', content: data.reply });
+    $('player').src = 'data:audio/mpeg;base64,' + data.audio;
+    await $('player').play();
+    $('status').textContent = '';
+  } catch (error) {
+    $('status').textContent = error.message;
+  }
+  $('start').disabled = false;
+  $('talk').disabled = history.length === 0;
+}
+
+$('start').onclick = () => { history = []; $('log').textContent = ''; send({}); };
+
+$('talk').onclick = async () => {
+  if (recorder) return recorder.stop();
+  $('player').pause();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { $('status').textContent = 'Allow the microphone for this page, then try again.'; return; }
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = () => {
+    clearTimeout(timer);
+    stream.getTracks().forEach((track) => track.stop());
+    const mime = recorder.mimeType;
+    recorder = null;
+    $('talk').textContent = 'Speak';
+    const reader = new FileReader();
+    reader.onload = () => send({ audio: reader.result.split(',').pop(), mime });
+    reader.readAsDataURL(new Blob(chunks, { type: mime }));
+  };
+  recorder.start();
+  timer = setTimeout(() => recorder && recorder.stop(), 25000);
+  $('talk').textContent = 'Stop and send';
+  $('status').textContent = 'Listening...';
+};
+</script>
+</body>
+</html>
