@@ -19,7 +19,7 @@ export default async function BusinessPage() {
       <Panel title="About your business">
         {!can(workspace.role, 'business.edit') && <p className="px-5 pt-5 text-sm text-muted-foreground">Only an owner or admin can change this.</p>}
         <fieldset disabled={!can(workspace.role, 'business.edit')}>
-          <BusinessForm address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} closedDays={row.closedDays} />
+          <BusinessForm name={row.name} address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} closedDays={row.closedDays} />
         </fieldset>
       </Panel>
     </>

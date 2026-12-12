@@ -10,7 +10,7 @@ const initial: FormState = { ok: false }
 const area =
   'w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30'
 
-type Values = { address: string; fees: string; info: string; opens: string; closes: string; closedDays: number }
+type Values = { name: string; address: string; fees: string; info: string; opens: string; closes: string; closedDays: number }
 
 export function BusinessForm(values: Values) {
   const [state, action, pending] = useActionState(saveBusinessInfo, initial)
@@ -31,6 +31,9 @@ export function BusinessForm(values: Values) {
 
   return (
     <form action={action} onSubmit={submit} className="grid gap-4 p-5 md:grid-cols-2">
+      <div className="md:col-span-2">
+        <Field label="Business name" name="name" defaultValue={values.name} required maxLength={120} />
+      </div>
       <Field label="Opens at" name="opens" type="time" step={1800} defaultValue={values.opens} required />
       <Field label="Closes at" name="closes" type="time" step={1800} defaultValue={values.closes} required />
       <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-sm md:col-span-2">

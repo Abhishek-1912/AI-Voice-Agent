@@ -1,0 +1,5 @@
+# Only for scripts/check_docker_call.py: speech and AI are replaced by the test stand-ins, so no key is used.
+services:
+  voice:
+    command: ['python', 'tests/fake_voice.py']
+    volumes: ['./backend/tests:/app/tests:ro']

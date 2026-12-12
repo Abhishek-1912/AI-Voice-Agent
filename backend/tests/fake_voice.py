@@ -88,4 +88,4 @@ rules.asked_time = lambda history, now, complete: (now + timedelta(days=1)).repl
 
 if __name__ == "__main__":
     logs.setup()
-    uvicorn.run(live.app, host="127.0.0.1", port=live.PORT, log_level="warning")
+    uvicorn.run(live.app, host=live.HOST, port=live.PORT, log_level="warning")

@@ -58,13 +58,12 @@ export async function invite(actor: Actor, address: string, role: string): Promi
   })
   if (tooMany) return { ok: false, error: `You have ${MAX_OPEN} invitations waiting. Cancel some first.` }
 
-  try {
-    await sendMail({
+  const sent = await sendMail({
       to: email,
       subject: 'You are invited to a team on Vaani',
       text: `You are invited to join "${actor.name}" as ${role}. Open this link within ${DAYS_VALID} days:\n\n${process.env.BETTER_AUTH_URL}/invite/${token}\n\nIf you did not expect this, ignore this email.`,
-    })
-  } catch {
+    }).catch(() => false)
+  if (!sent) {
     await db.delete(invitations).where(eq(invitations.tokenHash, hash(token)))
     return { ok: false, error: 'The invitation email could not be sent. Try again.' }
   }

@@ -197,3 +197,17 @@ describe('businesses stay apart', { timeout: 200_000 }, () => {
     assert.equal((await t.request('/app/leads', { cookie: member.cookie })).text.includes('Shared Person'), false)
   })
 })
+
+test('owners and admins can rename the business; members cannot, even with a forged form', async () => {
+  const form = await formWith('/app/business', a, 'name="address"')
+  const nameOf = async () => (await t.one('select name from workspaces where id = $1', [a.id])).name
+  await t.submit(form, a, { name: '  Alpha Care  ' })
+  assert.equal(await nameOf(), 'Alpha Care')
+  await t.submit(form, member, { name: 'Taken Over' })
+  assert.equal(await nameOf(), 'Alpha Care')
+  await t.submit(form, a, { name: '   ' })
+  assert.equal(await nameOf(), 'Alpha Care')
+  const other = await t.one('select name from workspaces where id = $1', [b.id])
+  assert.equal(other.name, 'Biz beta')
+  await t.submit(form, a, { name: 'Biz alpha' })
+})

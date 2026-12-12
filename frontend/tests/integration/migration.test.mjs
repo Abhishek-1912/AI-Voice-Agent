@@ -20,6 +20,8 @@ const OLD_GREETING = 'నమస్కారం, నేను AI అసిస్�
 async function fresh() {
   database = await createDatabase()
   pool = new pg.Pool({ connectionString: database.url })
+  // A connection that is still closing is cut when the database is dropped. A failing query still rejects.
+  pool.on('error', () => {})
 }
 async function drop() {
   await pool.end()
