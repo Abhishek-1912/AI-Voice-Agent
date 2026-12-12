@@ -15,7 +15,7 @@ KEEP_SECONDS = 90 * 24 * 3600
 
 # Takes a line only if every limit allows it, as one step, so two calls cannot both get the last one.
 TAKE = """
-local all, org, mine, starts = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
+local all, org, mine, starts, today = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
 local now, expires, session = tonumber(ARGV[1]), tonumber(ARGV[2]), ARGV[3]
 for _, key in ipairs({all, org, mine}) do redis.call('ZREMRANGEBYSCORE', key, '-inf', now) end
 if redis.call('ZSCORE', all, session) then return 'duplicate' end
@@ -23,6 +23,8 @@ if redis.call('ZCARD', org) >= tonumber(ARGV[5]) then return 'business' end
 if redis.call('ZCARD', all) >= tonumber(ARGV[4]) then return 'total' end
 if redis.call('ZCARD', mine) >= tonumber(ARGV[6]) then return 'worker' end
 if tonumber(redis.call('GET', starts) or '0') >= tonumber(ARGV[7]) then return 'rate' end
+if tonumber(redis.call('GET', today) or '0') >= tonumber(ARGV[8]) then return 'day' end
+if redis.call('INCR', today) == 1 then redis.call('EXPIRE', today, 172800) end
 if redis.call('INCR', starts) == 1 then redis.call('EXPIRE', starts, 60) end
 for _, key in ipairs({all, org, mine}) do redis.call('ZADD', key, expires, session) end
 return 'ok'
@@ -35,6 +37,9 @@ class Shared:
         self.redis = redis.Redis.from_url(url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2)
         self.id, self.url, self.max_calls = worker_id, worker_url, max_calls
         self.lease_seconds, self.worker_seconds = LEASE_SECONDS, WORKER_SECONDS
+        # A silent service may only have lost Redis for a moment. It must stay silent this much longer
+        # before its calls are taken over. missing: service -> when it was first noticed to be away.
+        self.grace_seconds, self.missing = WORKER_SECONDS, {}
         self._take = self.redis.register_script(TAKE)
 
     def ping(self):
@@ -48,12 +53,16 @@ class Shared:
     def _lines(self, workspace):
         return [f"{P}lease:all", f"{P}lease:org:{workspace}", f"{P}lease:worker:{self.id}"]
 
-    def take(self, session, workspace, total, org, rate):
-        """'ok', or which limit refused: 'business', 'total', 'worker', 'rate', 'duplicate'."""
+    def take(self, session, workspace, total, org, rate, per_day=100):
+        """'ok', or which limit refused: 'business', 'total', 'worker', 'rate', 'day', 'duplicate'.
+
+        per_day counts every attempt, also calls that never connect and so cost a business no minutes.
+        """
         now = time.time()
+        day = time.strftime("%Y%m%d", time.gmtime(now + 19800))  # midnight in India
         return self._take(
-            keys=[*self._lines(workspace), f"{P}starts:{workspace}"],
-            args=[now, now + self.lease_seconds, session, total, org, self.max_calls, rate],
+            keys=[*self._lines(workspace), f"{P}starts:{workspace}", f"{P}starts:{workspace}:{day}"],
+            args=[now, now + self.lease_seconds, session, total, org, self.max_calls, rate, per_day],
         )
 
     def renew(self, calls):
@@ -124,7 +133,10 @@ class Shared:
 
     def orphans(self):
         """Takes over the calls of services that are gone and returns their last records, each only once."""
-        taken = []
+        taken, now = [], time.monotonic()
+        for worker in list(self.missing):
+            if self.redis.exists(f"{P}worker:{worker}"):
+                self.missing.pop(worker, None)  # the heartbeat and an offer can both be here
         for session in self.redis.smembers(f"{P}calls:open"):
             stored = self.redis.get(f"{P}call:{session}")
             if not stored:
@@ -132,6 +144,8 @@ class Shared:
                 continue
             call = json.loads(stored)
             if call["worker"] == self.id or self.redis.exists(f"{P}worker:{call['worker']}"):
+                continue
+            if now - self.missing.setdefault(call["worker"], now) < self.grace_seconds:
                 continue
             # The first to claim it wins.
             if self.redis.set(f"{P}adopted:{session}", self.id, nx=True, ex=60):

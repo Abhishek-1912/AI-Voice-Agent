@@ -6,6 +6,8 @@ export type Limits = {
   orgDailySeconds: number
   totalDailySeconds: number
   orgDailyCalls: number
+  /** Calls of one business still waiting for audio. They cost no minutes, so few are allowed to hold lines. */
+  orgConnecting: number
 }
 
 /**
@@ -44,19 +46,28 @@ export function limitsFrom(
     orgDailySeconds: (business?.dailyMinutes ?? setting('DAILY_MINUTES', older('ORG_DAILY_MINUTES', PLANS[plan].dailyMinutes))) * 60,
     totalDailySeconds: number('TOTAL_DAILY_MINUTES', 300) * 60,
     orgDailyCalls: number('ORG_DAILY_CALLS', 100),
+    orgConnecting: number('ORG_MAX_CONNECTING', 2),
   }
 }
 
 /** Seconds include the full length of calls still running, so they cannot be used twice. */
-export type Use = { orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }
+export type Use = { orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }
 
-export function decide(limits: Limits, use: Use): { ok: true; maxSeconds: number } | { ok: false; error: string } {
-  const no = (error: string) => ({ ok: false as const, error })
+/** Which limit refused. The server_ ones protect our servers and bill, and are the operator's to raise. */
+export type Limit = 'business_connecting' | 'business_lines' | 'business_calls' | 'business_minutes' | 'server_lines' | 'server_minutes'
+
+export function decide(limits: Limits, use: Use): { ok: true; maxSeconds: number } | { ok: false; error: string; limit: Limit } {
+  const no = (limit: Limit, error: string) => ({ ok: false as const, error, limit })
   if (use.orgActive >= limits.orgConcurrent)
-    return no(`Your business already has ${limits.orgConcurrent} calls running. End one and try again.`)
-  if (use.totalActive >= limits.totalConcurrent) return no('All lines are busy. Try again in a few minutes.')
-  if (use.orgCalls >= limits.orgDailyCalls) return no('You reached the number of calls allowed today.')
-  const left = Math.min(limits.orgDailySeconds - use.orgSeconds, limits.totalDailySeconds - use.totalSeconds)
-  if (left < MIN_CALL_SECONDS) return no('Today’s free call minutes are used up. Try again tomorrow.')
-  return { ok: true, maxSeconds: Math.min(limits.maxCallSeconds, left) }
+    return no('business_lines', `Your business already has ${limits.orgConcurrent} calls running. End one and try again.`)
+  if (use.orgConnecting >= limits.orgConnecting)
+    return no('business_connecting', 'Your other calls are still connecting. Try again in a moment.')
+  if (use.totalActive >= limits.totalConcurrent) return no('server_lines', 'All lines are busy. Try again in a few minutes.')
+  if (use.orgCalls >= limits.orgDailyCalls) return no('business_calls', 'You reached the number of calls allowed today.')
+  const mine = limits.orgDailySeconds - use.orgSeconds
+  if (mine < MIN_CALL_SECONDS) return no('business_minutes', 'Today’s call minutes are used up. Try again tomorrow.')
+  const ours = limits.totalDailySeconds - use.totalSeconds
+  if (ours < MIN_CALL_SECONDS)
+    return no('server_minutes', 'Calling is paused for today: the service has reached its safety limit. Please try again tomorrow.')
+  return { ok: true, maxSeconds: Math.min(limits.maxCallSeconds, mine, ours) }
 }

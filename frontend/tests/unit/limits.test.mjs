@@ -6,7 +6,7 @@ const limits = limitsFrom({})
 const idle = { orgActive: 0, totalActive: 0, orgSeconds: 0, totalSeconds: 0, orgCalls: 0 }
 
 test('defaults', () => {
-  assert.deepEqual(limits, { maxCallSeconds: 600, orgConcurrent: 6, totalConcurrent: 8, orgDailySeconds: 3600, totalDailySeconds: 18000, orgDailyCalls: 100 })
+  assert.deepEqual(limits, { maxCallSeconds: 600, orgConcurrent: 6, totalConcurrent: 8, orgDailySeconds: 3600, totalDailySeconds: 18000, orgDailyCalls: 100, orgConnecting: 2 })
 })
 
 test('a quiet business gets the full call length', () => {
@@ -55,6 +55,22 @@ test('an enterprise business can be given any limits', () => {
 
 test('no plan can have more calls than the servers can carry', () => {
   const answer = decide(plan('professional'), { ...idle, orgActive: 8, totalActive: 8 })
-  assert.deepEqual(answer, { ok: false, error: 'All lines are busy. Try again in a few minutes.' })
+  assert.deepEqual(answer, { ok: false, error: 'All lines are busy. Try again in a few minutes.', limit: 'server_lines' })
   assert.equal(decide(plan('professional', { TOTAL_MAX_CONCURRENT: '40' }), { ...idle, orgActive: 8, totalActive: 8 }).ok, true)
+})
+
+test('the server-wide limits say they are ours, not the business’s, and can stop all new calls', () => {
+  const mine = decide(limits, { ...idle, orgSeconds: 3600, totalSeconds: 18000 })
+  assert.equal(mine.limit, 'business_minutes')
+  const ours = decide(limits, { ...idle, totalSeconds: 18000 })
+  assert.equal(ours.limit, 'server_minutes')
+  assert.doesNotMatch(ours.error, /your|free/i)
+  assert.equal(decide(limitsFrom({ TOTAL_DAILY_MINUTES: '0' }), idle).limit, 'server_minutes')
+  assert.equal(decide(limitsFrom({ TOTAL_MAX_CONCURRENT: '0' }), idle).limit, 'server_lines')
+})
+
+test('calls that have not connected cannot be piled up to hold every line', () => {
+  assert.equal(decide(limits, { ...idle, orgActive: 2, orgConnecting: 2, totalActive: 2 }).limit, 'business_connecting')
+  assert.equal(decide(limits, { ...idle, orgActive: 5, orgConnecting: 1, totalActive: 5 }).ok, true)
+  assert.equal(decide(limitsFrom({ ORG_MAX_CONNECTING: '10' }), { ...idle, orgActive: 3, orgConnecting: 3, totalActive: 3 }).ok, true)
 })

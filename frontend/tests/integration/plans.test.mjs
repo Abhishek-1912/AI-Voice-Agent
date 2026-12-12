@@ -27,6 +27,14 @@ test('a seventh call at once is refused on the free plan', { timeout: 60_000 }, 
   await clear(a)
 })
 
+test('only two calls can be waiting to connect', { timeout: 60_000 }, async () => {
+  for (let i = 0; i < 2; i++) await t.savedCall(a, { state: 'RINGING', status: 'Ringing', max_seconds: 600 })
+  const refused = await offer(a)
+  assert.equal(refused.status, 429)
+  assert.match(refused.text, /still connecting/)
+  await clear(a)
+})
+
 test('a business on the growth plan is not held at six', { timeout: 60_000 }, async () => {
   await t.rows(`update workspaces set plan = 'growth' where id = $1`, [a.id])
   await t.rows(`update workspaces set max_concurrent = null where id = $1`, [a.id])

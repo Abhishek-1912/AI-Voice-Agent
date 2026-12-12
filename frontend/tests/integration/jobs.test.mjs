@@ -101,6 +101,25 @@ describe('the record of a call', { timeout: 120_000 }, () => {
     assert.deepEqual(await events(row.id), ['ACTIVE', 'COMPLETED'])
   })
 
+  test('a service that was only cut off corrects the call that was closed for it', async () => {
+    const row = await t.savedCall(a)
+    const guess = t.endedEvent(a, row, { state: 'FAILED', reason: 'voice worker lost', seconds: 20 })
+    await t.report(guess)
+    await t.finished(row.id)
+    const tried = () => t.one('select attempts from jobs where call_id = $1', [row.id])
+    const once = await tried()
+    await t.report(guess) // the same guess again changes nothing
+    assert.deepEqual(await tried(), once)
+    const lines = [...guess.lines, { speaker: 'Caller', text: 'and please call my brother too', t: '4:50' }]
+    await t.report(t.endedEvent(a, row, { seconds: 300, lines }))
+    const saved = await t.finished(row.id)
+    assert.deepEqual([saved.state, saved.duration_sec, saved.transcript.length], ['COMPLETED', 300, 2])
+    assert.equal((await t.one('select seconds from usage_events where session_id = $1', [row.session_id])).seconds, 300)
+    assert.ok((await tried()).attempts > once.attempts, 'the summary was made again')
+    await t.report(guess) // arriving late, the guess does not undo the real report
+    assert.equal((await t.one('select state from calls where id = $1', [row.id])).state, 'COMPLETED')
+  })
+
   test('a call nobody reports is recorded as failed', async () => {
     const row = await t.savedCall(a, { started: new Date(Date.now() - 3600_000) })
     await t.report({ type: 'maintenance' })

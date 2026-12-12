@@ -19,8 +19,15 @@ class SharedState(unittest.TestCase):
         self.two = Shared(self.server.url, "two", "http://two", max_calls=3)
         self.one.redis.flushall()
 
-    def take(self, worker, session, business=1, total=4, org=2, rate=100):
-        return worker.take(session, business, total=total, org=org, rate=rate)
+    def take(self, worker, session, business=1, total=4, org=2, rate=100, per_day=100):
+        return worker.take(session, business, total=total, org=org, rate=rate, per_day=per_day)
+
+    def test_attempts_in_a_day_are_counted_even_when_nothing_connects(self):
+        for name in ("a", "b"):
+            self.assertEqual(self.take(self.one, name, per_day=2), "ok")
+            self.one.release(name, 1)
+        self.assertEqual(self.take(self.two, "c", per_day=2), "day")
+        self.assertEqual(self.take(self.two, "d", business=2, per_day=2), "ok")
 
     def test_business_limit_is_shared_between_workers(self):
         self.assertEqual(self.take(self.one, "a"), "ok")
@@ -78,9 +85,23 @@ class SharedState(unittest.TestCase):
         self.assertEqual(self.one.owner("a"), "one")
         self.assertEqual(self.two.orphans(), [])
         self.one.redis.delete("vaani:worker:one")
+        self.two.grace_seconds = 0
         self.assertEqual(self.two.orphans(), [record])
         self.assertEqual(self.two.orphans(), [])
         self.assertEqual(self.two.owner("a"), "two")
+
+    def test_a_silent_service_is_only_taken_over_after_staying_silent(self):
+        record = {"sessionId": "a", "ended": False}
+        self.one.publish([record])
+        self.two.grace_seconds = 0.3
+        self.assertEqual(self.two.orphans(), [])  # just noticed: it may only have lost Redis for a moment
+        time.sleep(0.35)
+        self.one.beat(active=1)  # it is back
+        self.assertEqual(self.two.orphans(), [])
+        self.one.redis.delete("vaani:worker:one")
+        self.assertEqual(self.two.orphans(), [])  # the wait starts again
+        time.sleep(0.35)
+        self.assertEqual(self.two.orphans(), [record])
 
     def test_a_reported_call_is_forgotten_but_not_its_worker(self):
         self.one.publish([{"sessionId": "a", "ended": True}])

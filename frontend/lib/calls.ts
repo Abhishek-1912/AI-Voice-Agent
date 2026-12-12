@@ -6,9 +6,12 @@ import { calls, jobs, usageEvents, workspaces, type TranscriptLine } from '@/lib
 import { activeStates, statusFor, type CallState } from '@/lib/call-state'
 import { kickJobs } from '@/lib/jobs'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
+import { log } from '@/lib/log'
 
 /** Set when the voice service never reported back. A later report from it still wins. */
 const NO_REPORT = 'no report'
+// What another voice service reports for a service that went silent. It is a guess: that one may still be running.
+const WORKER_LOST = 'voice worker lost'
 
 type Run = Pick<typeof db, 'execute'>
 
@@ -36,12 +39,13 @@ export async function createCall(
     if (!usable.length) return { ok: false as const, error: 'This business is being deleted.' }
     const {
       rows: [use],
-    } = await tx.execute<{ orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }>(sql`
-      with running as (select workspace_id, max_seconds from calls where state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')),
+    } = await tx.execute<{ orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }>(sql`
+      with running as (select workspace_id, max_seconds, state from calls where state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')),
       used as (
         select workspace_id, seconds from usage_events
         where started_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')
       select
+        (select count(*) from running where workspace_id = ${business.id} and state <> 'ACTIVE')::int as "orgConnecting",
         (select count(*) from running where workspace_id = ${business.id})::int as "orgActive",
         (select count(*) from running)::int as "totalActive",
         (coalesce((select sum(seconds) from used where workspace_id = ${business.id}), 0)
@@ -49,7 +53,11 @@ export async function createCall(
         (coalesce((select sum(seconds) from used), 0) + coalesce((select sum(max_seconds) from running), 0))::int as "totalSeconds",
         (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls"`)
     const allowed = decide(limits, use)
-    if (!allowed.ok) return allowed
+    if (!allowed.ok) {
+      // One of the server-wide limits: the operator has to know, because paying or not, nobody can call.
+      if (allowed.limit.startsWith('server_')) log('warn', 'call.server_limit', { limit: allowed.limit, workspaceId: business.id })
+      return { ok: false as const, error: allowed.error }
+    }
     const [call] = await tx
       .insert(calls)
       .values({
@@ -139,7 +147,17 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
             ? { outcome: 'No summary', summary: 'Not made: the business is being deleted.' }
             : { outcome: 'Not connected', summary: 'The call did not connect.' }),
       })
-      .where(and(mine, or(inArray(calls.state, [...activeStates]), eq(calls.stateReason, NO_REPORT))))
+      .where(
+        and(
+          mine,
+          or(
+            inArray(calls.state, [...activeStates]),
+            eq(calls.stateReason, NO_REPORT),
+            // The real report replaces a guess; the same guess again does nothing.
+            event.reason === WORKER_LOST ? undefined : eq(calls.stateReason, WORKER_LOST),
+          ),
+        ),
+      )
       .returning({ id: calls.id })
     if (saved.length && connected) {
       await tx
@@ -151,14 +169,18 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
           seconds,
           startedAt: new Date(event.startedAt!),
         })
-        .onConflictDoNothing()
+        .onConflictDoUpdate({ target: usageEvents.sessionId, set: { seconds: sql`greatest(${usageEvents.seconds}, excluded.seconds)` } })
     }
     // Queued here so that a saved call can never be left without it.
     if (saved.length && worthSummarising)
       await tx
         .insert(jobs)
         .values({ kind: 'post_call', workspaceId: event.workspaceId, callId: event.callId, payload: { slot: event.slot } })
-        .onConflictDoNothing()
+        // There is a job already if this report replaces a guess: make the summary again from the whole call.
+        .onConflictDoUpdate({
+          target: [jobs.kind, jobs.callId],
+          set: { status: 'queued', attempts: sql`${jobs.attempts} + 1`, runAfter: sql`now()`, payload: sql`excluded.payload`, lastError: '', finishedAt: null },
+        })
   })
   kickJobs()
   return 200

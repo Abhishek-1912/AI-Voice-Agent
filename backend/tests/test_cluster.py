@@ -18,5 +18,14 @@ class WorkerName(unittest.TestCase):
         self.assertNotEqual(names[0], names[1])
 
 
+class Beating(unittest.TestCase):
+    def test_a_service_that_lost_redis_itself_forgets_who_it_thought_was_away(self):
+        shared = mock.Mock(missing={"other": 1.0})
+        shared.beat.side_effect = OSError("redis is away")
+        with self.assertRaises(OSError):
+            cluster.Beat(shared, {}).once()
+        self.assertEqual(shared.missing, {})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,15 @@ services:
     image: coturn/coturn:alpine
     profiles: [turn]
     network_mode: host
+    # With an empty secret coturn would accept anyone, so it must not start without one.
+    environment:
+      TURN_SECRET: ${TURN_SECRET:-}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    entrypoint:
+      - sh
+      - -c
+      - '[ -n "$$TURN_SECRET" ] && [ -n "$$PUBLIC_IP" ] || { echo "set TURN_SECRET and PUBLIC_IP" >&2; exit 1; }; exec docker-entrypoint.sh "$$@"'
+      - turn
     command:
       - -n
       - --realm=${TURN_REALM:-vaani}

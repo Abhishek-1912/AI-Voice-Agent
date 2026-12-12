@@ -35,6 +35,7 @@ def connect(host, port, max_calls):
     )
     shared.lease_seconds = config.number("LEASE_SECONDS", LEASE_SECONDS)
     shared.worker_seconds = config.number("WORKER_SECONDS", WORKER_SECONDS)
+    shared.grace_seconds = shared.worker_seconds
     return shared
 
 
@@ -47,6 +48,14 @@ class Beat:
         self.healthy = True
 
     def once(self):
+        try:
+            self._once()
+        except Exception:
+            # Having lost Redis, this service knows nothing about how long others have been away.
+            self.shared.missing.clear()
+            raise
+
+    def _once(self):
         running = [c for c in list(self.calls.values()) if not c["done"]]
         self.shared.beat(len(running))
         self.shared.renew([(c["sessionId"], c["workspaceId"]) for c in running])

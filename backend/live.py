@@ -40,6 +40,7 @@ RETRY_SECONDS = config.number("RETRY_SECONDS", 5)
 # Calls this one service can carry. 0 makes it only pass calls on to the others.
 WORKER_MAX_CALLS = int(config.number("WORKER_MAX_CALLS", MAX_ACTIVE_CALLS))
 CALL_STARTS_PER_MINUTE = int(config.number("ORG_CALL_STARTS_PER_MINUTE", 20))
+CALL_STARTS_PER_DAY = int(config.number("ORG_DAILY_CALLS", 100))
 SESSION_ID = r"^[0-9a-f-]{36}$"  # also keeps file names safe
 
 calls = {}  # session id -> the call running (or recently ended) on this service
@@ -106,11 +107,22 @@ def upload_recordings():
 
 
 async def report():
-    """Sends finished calls to the app, and once an hour asks it to delete what is too old."""
-    next_cleanup = 0
+    """Sends what happens to calls to the app. Nothing slow belongs here: the website acts on these reports."""
     while True:
         try:
             await asyncio.to_thread(lifecycle.journal.deliver)
+        except Exception as error:
+            event("report.failed", "WARNING", error=type(error).__name__)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(lifecycle.news.wait(), RETRY_SECONDS)
+        lifecycle.news.clear()
+
+
+async def upkeep():
+    """Finishes and uploads recordings, and once an hour asks the app to delete what is too old."""
+    next_cleanup = 0
+    while True:
+        try:
             # Audio left by calls that ended without closing their recording.
             lifecycle.recover_recordings({c["sessionId"] for c in calls.values() if not c["done"]})
             if storage.enabled():
@@ -121,10 +133,8 @@ async def report():
                 if await asyncio.to_thread(lifecycle.send_to_app, {"type": "maintenance"}) == 200:
                     next_cleanup = time.monotonic() + 3600
         except Exception as error:
-            event("report.failed", "WARNING", error=type(error).__name__)
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(lifecycle.news.wait(), RETRY_SECONDS)
-        lifecycle.news.clear()
+            event("upkeep.failed", "WARNING", error=type(error).__name__)
+        await asyncio.sleep(RETRY_SECONDS)
 
 
 @contextlib.asynccontextmanager
@@ -132,7 +142,7 @@ async def lifespan(app):
     lifecycle.journal.recover()
     with contextlib.suppress(RedisError):
         await asyncio.to_thread(beat.once)
-    tasks = [asyncio.create_task(report()), asyncio.create_task(beat.run())]
+    tasks = [asyncio.create_task(job) for job in (report(), upkeep(), beat.run())]
     event("service.started", port=PORT, worker=shared.id)
     yield
     for call in list(calls.values()):
@@ -258,13 +268,13 @@ async def accept(body):
     """Takes a line and starts the call on this service."""
     if len([c for c in calls.values() if not c["done"]]) >= WORKER_MAX_CALLS:
         raise HTTPException(429, "worker")
-    refused = await asyncio.to_thread(shared.take, body.sessionId, body.workspaceId, MAX_ACTIVE_CALLS, body.maxConcurrent, CALL_STARTS_PER_MINUTE)
+    refused = await asyncio.to_thread(shared.take, body.sessionId, body.workspaceId, MAX_ACTIVE_CALLS, body.maxConcurrent, CALL_STARTS_PER_MINUTE, CALL_STARTS_PER_DAY)
     if refused == "duplicate":
         raise HTTPException(409, "This call already started")
     if refused != "ok":
         event("call.refused", callId=body.callId, workspaceId=body.workspaceId, limit=refused)
         await asyncio.to_thread(shared.count, {f'calls_refused_total{{limit="{refused}"}}': 1})
-        raise HTTPException(429, refused if refused == "worker" else "Too many calls at once")
+        raise HTTPException(429, refused if refused in ("worker", "day") else "Too many calls at once")
     for session_id in [k for k, c in calls.items() if c["done"]][: max(0, len(calls) - 99)]:
         del calls[session_id]
     call = calls[body.sessionId] = {

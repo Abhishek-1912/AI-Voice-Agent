@@ -121,8 +121,8 @@ use `docker compose --scale`: the copies would share one data folder.
 | Plan | Calls at once, per business | Minutes a day, per business |
 |---|---|---|
 | Free | 6 | 60 |
-| Growth | 10 | 100 |
-| Professional | 25 | 250 |
+| Growth (not on sale, capacity not tested) | 10 | 100 |
+| Professional (not on sale, capacity not tested) | 25 | 250 |
 | Enterprise | agreed with each business | agreed with each business |
 
 Every call is at most 10 minutes. A running call sets aside its full length; when it ends, only the time the
@@ -134,6 +134,23 @@ together, so Professional's 25 needs more voice services and a higher total, pro
 `TOTAL_DAILY_MINUTES` (300) likewise caps the minutes of all businesses together.
 
     pnpm plan:set 12 growth        # put business 12 on a plan; there is no payment yet
+
+### Server-wide limits and emergencies
+
+`TOTAL_MAX_CONCURRENT` and `TOTAL_DAILY_MINUTES` are safety guards for the servers and the speech bill, not part
+of any plan. They apply to every business, paying or not, so keep them above what you have sold and can serve.
+The defaults suit early testing only. When one refuses a call, the caller is told it is the service's limit and
+the website logs `call.server_limit`: alert on that.
+
+| To | Change on the website | Then |
+|---|---|---|
+| allow more | raise the value | `docker compose up -d app` |
+| stop all new calls | `TOTAL_MAX_CONCURRENT=0` | `docker compose up -d app` |
+
+Restarting only the website leaves running calls alone; each ends by itself within the maximum call length.
+Restarting the voice service ends them at once. The voice service reads `TOTAL_MAX_CONCURRENT` too, so give both
+the same value when you raise it. There is no switch that works without a restart. The minutes count resets at
+midnight, India time.
 
 A business can be given its own numbers in `workspaces.max_concurrent` and `daily_minutes`, which is how
 Enterprise limits are set.

@@ -15,6 +15,7 @@ const most = Math.max(...levels)
 const t = await start({
   real: true,
   ORG_MAX_CONCURRENT: String(most),
+  ORG_MAX_CONNECTING: String(most),
   TOTAL_MAX_CONCURRENT: String(most),
   // Each running call sets aside its longest possible length from the day's minutes, so allow plenty.
   ORG_DAILY_MINUTES: '1000',

@@ -158,7 +158,10 @@ async function offer(workspaceId: number, body: Record<string, unknown>) {
       .update(calls)
       .set({ state: 'FAILED', status: statusFor('FAILED'), stateReason: 'could not start', processing: 'done', summary: 'The call did not start.' })
       .where(eq(calls.id, call.id))
-    if (response?.status === 429) return fail('All lines are busy. Try again in a few minutes.', 429)
+    if (response?.status === 429) {
+      const { detail } = await response.json().catch(() => ({ detail: '' }))
+      return fail(detail === 'day' ? 'You reached the number of calls allowed today.' : 'All lines are busy. Try again in a few minutes.', 429)
+    }
     return fail('Could not start the call. Check that the voice service is running (start.sh).', 502)
   }
   const answer = await response.json()
