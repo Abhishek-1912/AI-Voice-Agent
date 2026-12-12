@@ -1,5 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { connection } from 'next/server'
+import { deleteBusiness } from '@/app/actions/account'
+import { Button } from '@/components/ui/button'
+import { ActionForm } from '@/components/workspace/action-form'
+import { Field } from '@/components/workspace/form-fields'
 import { BusinessForm } from '@/components/workspace/business-form'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { db } from '@/lib/db'
@@ -22,6 +26,20 @@ export default async function BusinessPage() {
           <BusinessForm name={row.name} address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} closedDays={row.closedDays} />
         </fieldset>
       </Panel>
+      {can(workspace.role, 'business.delete') && (
+        <Panel title="Delete this business">
+          <ActionForm action={deleteBusiness} className="flex flex-col gap-3 p-5">
+            <p className="text-sm text-muted-foreground">
+              Calls and integrations stop at once. You have 30 days to change your mind on the Account page. After that all contacts, calls, recordings,
+              appointments and AI callers are removed for good.
+            </p>
+            <Field label={`Type ${row.name} to confirm`} name="confirmName" required maxLength={120} autoComplete="off" />
+            <Button type="submit" variant="destructive" size="lg">
+              Delete this business
+            </Button>
+          </ActionForm>
+        </Panel>
+      )}
     </>
   )
 }

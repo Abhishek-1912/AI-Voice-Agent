@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { can, mayManage, permissions } from '../../lib/permissions.ts'
 
-test('owners may do everything, admins all but changing roles, members nothing in this list', () => {
+test('owners may do everything, admins all but changing roles and deleting the business, members nothing in this list', () => {
   for (const permission of permissions) {
     assert.equal(can('owner', permission), true, permission)
-    assert.equal(can('admin', permission), permission !== 'roles.change', permission)
+    assert.equal(can('admin', permission), !['roles.change', 'business.delete'].includes(permission), permission)
     assert.equal(can('member', permission), false, permission)
   }
 })

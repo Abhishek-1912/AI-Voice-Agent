@@ -18,6 +18,8 @@ export const workspaces = pgTable('workspaces', {
   closedDays: integer('closed_days').notNull().default(0),
   maxConcurrent: integer('max_concurrent'),
   dailyMinutes: integer('daily_minutes'),
+  // Set while the business waits to be deleted. Nothing may use it then.
+  deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -137,5 +139,35 @@ export const usageEvents = pgTable('usage_events', {
 
 export const pendingDeletions = pgTable('pending_deletions', {
   sessionId: text('session_id').primaryKey(),
+  deletionId: integer('deletion_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const businessDeletions = pgTable('business_deletions', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  requestedBy: text('requested_by').notNull(),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  purgeAfter: timestamp('purge_after', { withTimezone: true }).notNull(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: text('cancelled_by'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error').notNull().default(''),
+  removed: jsonb('removed').notNull().default({}),
+})
+
+export const billingRecords = pgTable('billing_records', {
+  id: serial('id').primaryKey(),
+  deletionId: integer('deletion_id').notNull(),
+  workspaceId: integer('workspace_id').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  seconds: integer('seconds').notNull(),
+})
+
+export const accountDeletions = pgTable('account_deletions', {
+  id: serial('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
 })

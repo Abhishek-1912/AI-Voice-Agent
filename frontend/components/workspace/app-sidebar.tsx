@@ -84,6 +84,9 @@ export function AppSidebar({ workspaceId, businessName, userName, organizations,
       </nav>
       <div className="mt-auto border-t border-sidebar-border p-4">
         <p className="truncate text-sm text-sidebar-accent-foreground">{userName}</p>
+        <Link href="/account" className="mr-3 text-xs underline-offset-4 hover:underline">
+          Account
+        </Link>
         <button
           type="button"
           onClick={async () => {

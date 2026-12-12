@@ -155,6 +155,12 @@ async function offer(workspaceId: number, body: Record<string, unknown>) {
     return fail('Could not start the call. Check that the voice service is running (start.sh).', 502)
   }
   const answer = await response.json()
+  // Deletion may have been requested while the voice service was answering.
+  const [now] = await db.select({ deleting: workspaces.deletionRequestedAt }).from(workspaces).where(eq(workspaces.id, workspaceId))
+  if (now?.deleting) {
+    await voice(`/live/stop/${call.sessionId}`, { method: 'POST', body: {} }).catch(() => null)
+    return fail('This business is being deleted.', 409)
+  }
   await db
     .update(calls)
     .set({ state: 'RINGING', status: statusFor('RINGING') })

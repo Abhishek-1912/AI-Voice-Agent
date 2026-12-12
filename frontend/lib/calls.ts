@@ -2,7 +2,7 @@ import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, lt, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads, usageEvents, type TranscriptLine } from '@/lib/db/schema'
+import { aiCallers, appointments, calls, leads, usageEvents, workspaces, type TranscriptLine } from '@/lib/db/schema'
 import { activeStates, statusFor, type CallState } from '@/lib/call-state'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
 import { voice } from '@/lib/voice'
@@ -32,6 +32,8 @@ export async function createCall(
     // One lock for every business: some limits are shared, and two calls must not both take the last line.
     await tx.execute(sql`select pg_advisory_xact_lock(7301)`)
     await reapStaleCalls(tx)
+    const { rows: usable } = await tx.execute(sql`select 1 from workspaces where id = ${business.id} and deletion_requested_at is null`)
+    if (!usable.length) return { ok: false as const, error: 'This business is being deleted.' }
     const {
       rows: [use],
     } = await tx.execute<{ orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }>(sql`
@@ -98,7 +100,9 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
   const connected = event.startedAt !== null
   const seconds = connected ? Math.min(Math.max(Math.round(event.seconds), 0), 3600) : 0
   await db.transaction(async (tx) => {
-    const worthSummarising = event.state === 'COMPLETED' || event.lines.length > 0
+    // For a business waiting to be deleted the minutes are recorded, but nothing more is made from the call.
+    const [business] = await tx.select({ deleting: workspaces.deletionRequestedAt }).from(workspaces).where(eq(workspaces.id, event.workspaceId))
+    const worthSummarising = !business?.deleting && (event.state === 'COMPLETED' || event.lines.length > 0)
     const saved = await tx
       .update(calls)
       .set({
@@ -109,7 +113,11 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         transcript: event.lines,
         endedAt: new Date(),
         processing: worthSummarising ? 'pending' : 'done',
-        ...(worthSummarising ? {} : { outcome: 'Not connected', summary: 'The call did not connect.' }),
+        ...(worthSummarising
+          ? {}
+          : business?.deleting
+            ? { outcome: 'No summary', summary: 'Not made: the business is being deleted.' }
+            : { outcome: 'Not connected', summary: 'The call did not connect.' }),
       })
       .where(and(mine, or(inArray(calls.state, [...activeStates]), eq(calls.stateReason, NO_REPORT))))
       .returning({ id: calls.id })

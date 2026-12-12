@@ -191,6 +191,7 @@ async def delete_recording(session_id: str):
     if call and not call["done"]:
         raise HTTPException(409, "The call is still running")
     (lifecycle.RECORDINGS / f"{session_id}.wav").unlink(missing_ok=True)
+    lifecycle.journal.delete(session_id)  # an unsent report holds the words spoken
     calls.pop(session_id, None)
     return {"deleted": True}
 
