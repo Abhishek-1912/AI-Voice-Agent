@@ -1,9 +1,9 @@
 'use server'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { aiCallers, calls, leads } from '@/lib/db/schema'
+import { aiCallers, appointments, calls, leads } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
@@ -32,6 +32,37 @@ function phone(form: FormData) {
   const value = text(form, 'phone', 24, true)
   if (!/^\+?[0-9•\s-]{6,24}$/.test(value)) throw new Error('Enter a valid phone number')
   return value
+}
+
+export async function addAppointment(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await requireWorkspace()
+  try {
+    // The form gives India time without a zone.
+    const startsAt = new Date(`${text(form, 'startsAt', 16, true)}:00+05:30`)
+    if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() < Date.now()) throw new Error('Choose a time in the future')
+    const [hour, minute] = String(form.get('startsAt')).slice(11).split(':').map(Number)
+    if (minute % 30 !== 0 || hour < 9 || hour >= 21) throw new Error('Choose 9 AM to 9 PM, on the hour or half hour')
+    const added = await db
+      .insert(appointments)
+      .values({ workspaceId: workspace.id, name: text(form, 'name', 120, true), startsAt, status: 'Confirmed' })
+      .onConflictDoNothing()
+      .returning({ id: appointments.id })
+    if (added.length === 0) throw new Error('That time is already booked')
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
+  }
+  revalidatePath('/app/appointments')
+  return { ok: true, message: 'Appointment saved' }
+}
+
+export async function setAppointmentStatus(id: number, status: 'Confirmed' | 'Cancelled') {
+  const workspace = await requireWorkspace()
+  if (!Number.isInteger(id)) throw new Error('Invalid appointment')
+  await db
+    .update(appointments)
+    .set({ status: oneOf(status, ['Confirmed', 'Cancelled'] as const, 'status') })
+    .where(and(eq(appointments.id, id), eq(appointments.workspaceId, workspace.id), ne(appointments.status, 'Cancelled')))
+  revalidatePath('/app/appointments')
 }
 
 export async function createLead(_prev: FormState, form: FormData): Promise<FormState> {

@@ -75,3 +75,16 @@ create table if not exists demo_requests (
 -- Secret part of each business's webhook link.
 alter table workspaces add column if not exists webhook_key text not null default replace(gen_random_uuid()::text, '-', '');
 create unique index if not exists workspaces_webhook_key on workspaces(webhook_key);
+
+-- Booked times. One booking per business per slot unless cancelled.
+create table if not exists appointments (
+  id serial primary key,
+  workspace_id integer not null references workspaces(id) on delete cascade,
+  session_id text,
+  name text not null,
+  phone text not null default '—',
+  starts_at timestamptz not null,
+  status text not null default 'Requested',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists appointments_slot on appointments(workspace_id, starts_at) where status <> 'Cancelled';

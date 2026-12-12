@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Bot, LayoutDashboard, Megaphone, PhoneCall, Users, Wallet } from 'lucide-react'
+import { Bot, CalendarCheck, LayoutDashboard, Megaphone, PhoneCall, Users, Wallet } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,7 @@ const nav = [
   { href: '/app', label: 'Overview', icon: LayoutDashboard },
   { href: '/app/agents', label: 'AI callers', icon: Bot },
   { href: '/app/calls', label: 'Calls', icon: PhoneCall },
+  { href: '/app/appointments', label: 'Appointments', icon: CalendarCheck },
   { href: '/app/campaigns', label: 'Campaigns', icon: Megaphone },
   { href: '/app/leads', label: 'Leads', icon: Users },
   { href: '/app/billing', label: 'Billing', icon: Wallet },

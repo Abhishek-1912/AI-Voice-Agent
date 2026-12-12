@@ -76,6 +76,25 @@ def speech_to_text(audio, mime, language):
     return sarvam("/speech-to-text", body, f"multipart/form-data; boundary={boundary}")["transcript"]
 
 
+# Only then is it worth asking the model which time the caller wants.
+TIME_WORDS = re.compile(r"\d|గంట|ఒంటి|ఉదయం|మధ్యాహ్న|సాయంత్ర|రాత్రి|రేప|ఈ ?రోజ|ఇవాళ|बजे|सुबह|शाम|रात|आज|कल|o.?clock|\b[ap]\.?m\b|today|tomorrow", re.I)
+
+
+TODAY = re.compile(r"ఈ ?రోజ|ఇవాళ|आज|today", re.I)
+TOMORROW = re.compile(r"రేప|कल|tomorrow", re.I)
+NOT = re.compile(r"కాదు|వద్దు|नहीं|\bnot\b|\bno\b", re.I)
+WHICH_DAY = {
+    "te-IN": "ఈరోజా, రేపా? మీకు ఏ రోజు కావాలి?",
+    "hi-IN": "आज या कल? आपको किस दिन चाहिए?",
+    "en-IN": "Today or tomorrow? Which day would you like?",
+}
+
+
+def both_days(line):
+    """The caller named today and tomorrow without saying which one they do not want."""
+    return bool(TODAY.search(line) and TOMORROW.search(line) and not NOT.search(line))
+
+
 TIME_PASSED = {
     "te-IN": "క్షమించండి, ఆ సమయం ఇప్పటికే దాటిపోయింది. తర్వాత ఏ సమయం కావాలో చెప్పగలరా?",
     "hi-IN": "माफ़ कीजिए, वह समय निकल चुका है। आप बाद का कौन सा समय चाहेंगे?",
@@ -95,37 +114,65 @@ def complete(system, messages, max_tokens, temperature):
 
 
 def asked_time(history, now):
-    """The date and time the caller just asked for, or None. The model only reads it; code compares it."""
+    """The date and time the caller wants now, or None. The model only reads it; code compares it."""
     system = (
         f"Today is {now:%A}, {now:%Y-%m-%d}. Tomorrow is {now + timedelta(days=1):%Y-%m-%d}. "
-        "Read the conversation. If the caller's LAST message asks for an appointment or callback time, answer with "
-        'only JSON like {"date": "YYYY-MM-DD", "time": "HH:MM"} in 24 hour form. Without am or pm, hours 1 to 7 '
-        "mean afternoon or evening. If no day was ever said, use today. If the last message gives no clock time, "
-        "answer {}."
+        "Read the whole phone conversation and work out the appointment or callback day and time the caller wants now. "
+        "Combine what they said in different messages, for example a time said earlier and a day said later. "
+        "Later corrections replace earlier words. "
+        "A time the assistant offered counts only if the caller then clearly chooses it, by saying that time or yes; "
+        "otherwise keep the time the caller asked for. Naming only a day does not choose an offered time. "
+        "If they said both today and tomorrow without choosing, use today. If no day was ever said, use today. "
+        "Without am or pm, hours 1 to 7 mean afternoon or evening. "
+        'Answer with only JSON like {"date": "YYYY-MM-DD", "time": "HH:MM"} in 24 hour form. '
+        "If the caller never gave a clock time, answer {}."
     )
-    transcript = "\n".join(f"{'Caller' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in history[-6:])
-    found = re.search(r"\{.*?\}", complete(system, [{"role": "user", "content": transcript}], 60, 0), re.S)
-    try:
-        data = json.loads(found.group())
-        return datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=IST)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return None
+    lines = [f"{'Caller' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in history[-12:]]
+    transcript = "\n".join(lines)
+    # The model sometimes answers {} although a time was given, so ask again when a number was said.
+    attempts = 3 if re.search(r"\d", transcript) else 1
+    for _ in range(attempts):
+        found = re.search(r"\{.*?\}", complete(system, [{"role": "user", "content": transcript}], 60, 0), re.S)
+        try:
+            data = json.loads(found.group())
+            wanted = datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+            # A day the caller just named wins over the model's reading.
+            last = history[-1]["content"]
+            today, tomorrow = bool(TODAY.search(last)), bool(TOMORROW.search(last))
+            if today != tomorrow:
+                day = now.date() + timedelta(days=int(tomorrow))
+                wanted = wanted.replace(year=day.year, month=day.month, day=day.day)
+            return wanted
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return None
 
 
-def reply_to(instructions, history, language):
-    now = datetime.now(IST)
-    wanted = asked_time(history, now)
-    if wanted and wanted < now:
-        return TIME_PASSED[language]
-    system = (
+def system_prompt(instructions, language, now):
+    return (
         f"You are an AI assistant on a phone call. Speak only natural, everyday {LANGUAGES[language][0]}. "
         "Reply in one or two short sentences with no lists, symbols or emojis. Ask one question at a time. "
         "Never say something is booked or sent; say you have noted it and the team will confirm. "
         f"Say that once, not after every answer. It is now {now:%A %d %B %Y, %I:%M %p} in India. "
-        "The system checks requested times, so never tell the caller that a time has passed.\n\n"
-        f"Your job:\n{instructions}"
+        "Do not say whether a time has passed or is free; the system does that.\n\n"
+        f"Your job:\n{instructions}\n\n"
+        "Most important rules:\n"
+        "1. A detail the caller has given is settled. Never ask for it again, even if their next words are unclear.\n"
+        "2. After 'yes' or 'hmm', move forward; never go back to an earlier question.\n"
+        "3. If you are asked something you do not know, say the team will tell them, and stop there.\n"
+        "4. When the caller says there is nothing else, only thank them and say goodbye.\n"
+        "5. If you did not clearly understand the caller, say what you heard and ask them to confirm; never guess.\n"
+        "6. If the caller asks something in the middle, answer that first, then continue the step you were on.\n"
+        "7. Never invent free times. The system tells the caller which times are free."
     )
-    return complete(system, history, 200, 0.4)
+
+
+def reply_to(instructions, history, language):
+    now = datetime.now(IST)
+    wanted = asked_time(history, now) if TIME_WORDS.search(history[-1]["content"]) else None
+    if wanted and wanted < now:
+        return TIME_PASSED[language]
+    return complete(system_prompt(instructions, language, now), history, 200, 0.1)
 
 
 def summarize(request):

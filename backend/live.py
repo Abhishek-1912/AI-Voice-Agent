@@ -1,0 +1,291 @@
+"""Live voice calls for the app: the browser talks to the AI, no buttons, and can interrupt it.
+
+Only our app server may call these endpoints (shared secret). The audio itself goes browser <-> here.
+Run:  .venv/bin/python live.py
+"""
+import asyncio
+import hmac
+import re
+from datetime import datetime, timedelta
+
+import uvicorn
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    Frame,
+    InterruptionFrame,
+    LLMContextFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+    TTSSpeakFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.sarvam.llm import SarvamLLMService
+from pipecat.services.sarvam.stt import SarvamSTTService
+from pipecat.services.sarvam.tts import SarvamTTSService
+from pipecat.transcriptions.language import Language
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.workers.runner import WorkerRunner
+from pydantic import BaseModel, Field
+
+import slots
+import voice_test as sarvam
+
+PORT = 8766
+MAX_CALL_SECONDS = 600
+MAX_ACTIVE_CALLS = 5
+LANGUAGE_CODES = {"te-IN": Language.TE_IN, "hi-IN": Language.HI_IN, "en-IN": Language.EN_IN}
+
+calls = {}  # session id -> {"lines", "task", "done", "booked", "slot", "saying"}
+handler = SmallWebRTCRequestHandler()
+
+
+# Words that show the caller picked one of the times we offered.
+CHOSE = re.compile(r"\d|గంట|మొదట|రెండ|बजे|पहल|दूसर|o.?clock|first|second", re.I)
+
+
+class Guard(FrameProcessor):
+    """Checks each caller turn before the model answers: requested times, and where we were cut off."""
+
+    def __init__(self, language, call, **kwargs):
+        super().__init__(**kwargs)
+        self.language = language
+        self.call = call
+        self.speaking = False
+        self.cut_off = None  # what we were saying when the caller interrupted
+        self.offered = False  # we offered other times, so the next answer may pick one
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self.speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self.speaking = False
+        elif isinstance(frame, InterruptionFrame) and self.speaking:
+            self.cut_off = self.call["saying"]
+        elif isinstance(frame, LLMContextFrame) and direction == FrameDirection.DOWNSTREAM:
+            await self.answer(frame)
+            return
+        await self.push_frame(frame, direction)
+
+    async def answer(self, frame):
+        messages = frame.context.get_messages()
+        history = [
+            {"role": m["role"], "content": m["content"]}
+            for m in messages
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+        ]
+        cut_off, self.cut_off = self.cut_off, None
+        offered, self.offered = self.offered, False
+        notes = []
+        said_time = bool(history) and bool(sarvam.TIME_WORDS.search(history[-1]["content"]))
+        if history and history[-1]["role"] == "user" and (offered or said_time):
+            now = datetime.now(sarvam.IST)
+            try:
+                wanted = await asyncio.to_thread(sarvam.asked_time, history, now)
+            except Exception as error:
+                print("time check failed:", error)
+                wanted = None
+            # We offered other times; unless the caller picked one, they still want what they asked for.
+            if wanted and slots.start_of(wanted) in self.call.get("others", []) and not CHOSE.search(history[-1]["content"]):
+                wanted = self.call["refused"].replace(year=wanted.year, month=wanted.month, day=wanted.day)
+            # Do not repeat a refusal when the caller has moved on to something else.
+            if wanted and (said_time or wanted != self.call.get("refused")):
+                if sarvam.both_days(history[-1]["content"]):
+                    self.offered = True
+                    self.call["slot"], self.call["saying"] = None, sarvam.WHICH_DAY[self.language]
+                    await self.push_frame(TTSSpeakFrame(self.call["saying"]))
+                    return
+                state, others = slots.check(wanted, self.call["booked"], now)
+                if state != "free":
+                    self.call["refused"], self.call["slot"], self.call["others"] = wanted, None, others
+                    if state == "past":
+                        text = sarvam.TIME_PASSED[self.language]
+                    else:
+                        text = slots.reply(state, others, self.language, now)
+                        self.offered = True
+                    self.call["saying"] = text
+                    await self.push_frame(TTSSpeakFrame(text))
+                    return
+                self.call["slot"] = slots.start_of(wanted)
+                notes.append(
+                    f"The caller wants {slots.spoken(self.call['slot'], self.language, now)} and it is free. "
+                    "Use exactly this day and time. Say you have noted it and the team will confirm."
+                )
+        if cut_off:
+            notes.append(
+                f'The caller interrupted you while you were saying: "{cut_off}". They may not have heard it all. '
+                "First respond to what they just said, then continue from that point without starting over."
+            )
+        last = messages[-1] if messages else None
+        if notes and isinstance(last, dict) and last.get("role") == "user" and isinstance(last.get("content"), str):
+            # A copy for this one reply, so the notes never enter the saved conversation.
+            note = {**last, "content": f'{last["content"]}\n\n[System note, not said by the caller: {" ".join(notes)}]'}
+            frame = LLMContextFrame(LLMContext(messages[:-1] + [note]))
+        await self.push_frame(frame, FrameDirection.DOWNSTREAM)
+
+
+class Saying(FrameProcessor):
+    """Keeps the reply the model is producing, so we know what an interruption cut off."""
+
+    def __init__(self, call, **kwargs):
+        super().__init__(**kwargs)
+        self.call = call
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self.call["saying"] = ""
+        elif isinstance(frame, LLMTextFrame):
+            self.call["saying"] += frame.text
+        await self.push_frame(frame, direction)
+
+
+async def run_call(connection, call, language, greeting, instructions):
+    transport = SmallWebRTCTransport(
+        webrtc_connection=connection,
+        params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+    )
+    stt = SarvamSTTService(
+        api_key=sarvam.KEY, settings=SarvamSTTService.Settings(model="saaras:v4", language=LANGUAGE_CODES[language])
+    )
+    llm = SarvamLLMService(
+        api_key=sarvam.KEY,
+        settings=SarvamLLMService.Settings(
+            model="sarvam-105b-conversations",
+            system_instruction=sarvam.system_prompt(instructions, language, datetime.now(sarvam.IST)),
+            temperature=0.1,
+            max_tokens=200,
+        ),
+    )
+    tts = SarvamTTSService(
+        api_key=sarvam.KEY,
+        settings=SarvamTTSService.Settings(model="bulbul:v3", voice="priya", language=LANGUAGE_CODES[language]),
+    )
+    user, assistant = LLMContextAggregatorPair(
+        LLMContext(),
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(),
+            # Reply after a short silence.
+            user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.7)]),
+        ),
+    )
+    worker = PipelineWorker(
+        Pipeline([transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, transport.output(), assistant]),
+        idle_timeout_secs=120,
+    )
+
+    @user.event_handler("on_user_turn_stopped")
+    async def heard(aggregator, strategy, message):
+        if message.content:
+            call["lines"].append({"speaker": "Caller", "text": message.content})
+
+    @assistant.event_handler("on_assistant_turn_stopped")
+    async def said(aggregator, message):
+        if message.content:
+            call["lines"].append({"speaker": "AI", "text": message.content})
+
+    @transport.event_handler("on_client_connected")
+    async def greet(transport, client):
+        call["saying"] = greeting
+        await worker.queue_frames([TTSSpeakFrame(greeting)])
+
+    @transport.event_handler("on_client_disconnected")
+    async def hang_up(transport, client):
+        await worker.cancel()
+
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    try:
+        await asyncio.wait_for(runner.run(), MAX_CALL_SECONDS)
+    finally:
+        call["done"] = True
+
+
+def only_our_app(x_voice_secret: str = Header(default="")):
+    if not sarvam.SERVICE_SECRET or not hmac.compare_digest(x_voice_secret.encode(), sarvam.SERVICE_SECRET.encode()):
+        raise HTTPException(403, "Not allowed")
+
+
+app = FastAPI(dependencies=[Depends(only_our_app)], docs_url=None, redoc_url=None, openapi_url=None)
+
+
+class Offer(BaseModel):
+    sdp: str = Field(max_length=100_000)
+    type: str
+    sessionId: str = Field(min_length=36, max_length=36)
+    language: str
+    greeting: str = Field(max_length=400)
+    instructions: str = Field(max_length=6000)
+    booked: list[datetime] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/live/offer")
+async def offer(body: Offer):
+    if body.language not in LANGUAGE_CODES:
+        raise HTTPException(400, "Unknown language")
+    if body.sessionId in calls:
+        raise HTTPException(409, "This call already started")
+    if sum(not c["done"] for c in calls.values()) >= MAX_ACTIVE_CALLS:
+        raise HTTPException(429, "Too many calls at once")
+    while len(calls) >= 100:
+        calls.pop(next(iter(calls)))
+    booked = {slots.start_of(t) for t in body.booked}
+    call = calls[body.sessionId] = {
+        "lines": [], "task": None, "done": False, "booked": booked, "slot": None, "saying": ""
+    }
+
+    async def start(connection):
+        call["task"] = asyncio.create_task(run_call(connection, call, body.language, body.greeting, body.instructions))
+
+    return await handler.handle_web_request(
+        request=SmallWebRTCRequest(sdp=body.sdp, type=body.type), webrtc_connection_callback=start
+    )
+
+
+def state(call):
+    slot = call["slot"].isoformat() if call["slot"] else None
+    return {"lines": call["lines"], "done": call["done"], "slot": slot}
+
+
+@app.get("/live/transcript/{session_id}")
+async def transcript(session_id: str):
+    call = calls.get(session_id)
+    if not call:
+        raise HTTPException(404, "Call not found")
+    return state(call)
+
+
+@app.post("/live/stop/{session_id}")
+async def stop(session_id: str):
+    call = calls.get(session_id)
+    if not call:
+        raise HTTPException(404, "Call not found")
+    if call["task"] and not call["done"]:
+        call["task"].cancel()
+    call["done"] = True
+    return state(call)
+
+
+@app.post("/live/summary")
+async def summary(body: dict):
+    try:
+        return await asyncio.to_thread(sarvam.summarize, body)
+    except RuntimeError as error:
+        raise HTTPException(502, str(error))
+
+
+if __name__ == "__main__":
+    if not sarvam.KEY or not sarvam.SERVICE_SECRET:
+        raise SystemExit("Put SARVAM_API_KEY and VOICE_SERVICE_SECRET in backend/.env")
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

@@ -71,3 +71,14 @@ export const demoRequests = pgTable('demo_requests', {
   volume: text('volume').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const appointments = pgTable('appointments', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  sessionId: text('session_id'),
+  name: text('name').notNull(),
+  phone: text('phone').notNull().default('—'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  status: text('status').notNull().default('Requested'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
