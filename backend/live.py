@@ -6,10 +6,14 @@ Run:  .venv/bin/python live.py
 import asyncio
 import hmac
 import re
+import time
+import wave
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -24,6 +28,7 @@ from pipecat.frames.frames import (
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.sarvam.llm import SarvamLLMService
@@ -44,6 +49,16 @@ import voice_test as sarvam
 PORT = 8766
 MAX_CALL_SECONDS = 600
 MAX_ACTIVE_CALLS = 5
+KEEP_SECONDS = 90 * 24 * 3600  # the privacy page promises deletion after 90 days
+RECORDINGS = Path(__file__).parent / "recordings"
+SESSION_ID = r"^[0-9a-f-]{36}$"  # also keeps file names safe
+# Callers must be told. Added to greetings that do not already say it.
+SAYS_RECORDED = re.compile(r"record|రికార్డ|रिकॉर्ड|रिकार्ड", re.I)
+NOTICE = {
+    "te-IN": "ఈ కాల్ రికార్డ్ అవుతుంది.",
+    "hi-IN": "यह कॉल रिकॉर्ड की जा रही है।",
+    "en-IN": "This call is being recorded.",
+}
 LANGUAGE_CODES = {"te-IN": Language.TE_IN, "hi-IN": Language.HI_IN, "en-IN": Language.EN_IN}
 
 calls = {}  # session id -> {"lines", "task", "done", "hours", "booked", "slot", "saying"}
@@ -158,7 +173,26 @@ class Saying(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def run_call(connection, call, language, greeting, instructions):
+def delete_old_recordings():
+    for path in RECORDINGS.glob("*.wav"):
+        if time.time() - path.stat().st_mtime > KEEP_SECONDS:
+            path.unlink(missing_ok=True)
+
+
+def save_recording(session_id, audio, sample_rate, channels):
+    RECORDINGS.mkdir(mode=0o700, exist_ok=True)
+    delete_old_recordings()
+    with wave.open(str(RECORDINGS / f"{session_id}.wav"), "wb") as file:
+        file.setnchannels(channels)
+        file.setsampwidth(2)
+        file.setframerate(sample_rate)
+        file.writeframes(audio)
+
+
+async def run_call(connection, call, session_id, language, greeting, instructions):
+    if not SAYS_RECORDED.search(greeting):
+        greeting = f"{greeting} {NOTICE[language]}"
+    recorder = AudioBufferProcessor(sample_rate=16000)
     transport = SmallWebRTCTransport(
         webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
@@ -188,9 +222,14 @@ async def run_call(connection, call, language, greeting, instructions):
         ),
     )
     worker = PipelineWorker(
-        Pipeline([transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, transport.output(), assistant]),
+        Pipeline([transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, transport.output(), recorder, assistant]),
         idle_timeout_secs=120,
     )
+
+    @recorder.event_handler("on_audio_data")
+    async def recorded(processor, audio, sample_rate, channels):
+        if audio:
+            await asyncio.to_thread(save_recording, session_id, audio, sample_rate, channels)
 
     @user.event_handler("on_user_turn_stopped")
     async def heard(aggregator, strategy, message):
@@ -204,6 +243,7 @@ async def run_call(connection, call, language, greeting, instructions):
 
     @transport.event_handler("on_client_connected")
     async def greet(transport, client):
+        await recorder.start_recording()
         call["saying"] = greeting
         await worker.queue_frames([TTSSpeakFrame(greeting)])
 
@@ -230,7 +270,7 @@ app = FastAPI(dependencies=[Depends(only_our_app)], docs_url=None, redoc_url=Non
 class Offer(BaseModel):
     sdp: str = Field(max_length=100_000)
     type: str
-    sessionId: str = Field(min_length=36, max_length=36)
+    sessionId: str = Field(pattern=SESSION_ID)
     language: str
     greeting: str = Field(max_length=400)
     instructions: str = Field(max_length=12000)
@@ -256,7 +296,7 @@ async def offer(body: Offer):
     }
 
     async def start(connection):
-        call["task"] = asyncio.create_task(run_call(connection, call, body.language, body.greeting, body.instructions))
+        call["task"] = asyncio.create_task(run_call(connection, call, body.sessionId, body.language, body.greeting, body.instructions))
 
     return await handler.handle_web_request(
         request=SmallWebRTCRequest(sdp=body.sdp, type=body.type), webrtc_connection_callback=start
@@ -287,6 +327,14 @@ async def stop(session_id: str):
     return state(call)
 
 
+@app.get("/live/recording/{session_id}")
+async def recording(session_id: str):
+    path = RECORDINGS / f"{session_id}.wav"
+    if not re.match(SESSION_ID, session_id) or not path.is_file():
+        raise HTTPException(404, "No recording")
+    return FileResponse(path, media_type="audio/wav")
+
+
 @app.post("/live/summary")
 async def summary(body: dict):
     try:
@@ -298,4 +346,5 @@ async def summary(body: dict):
 if __name__ == "__main__":
     if not sarvam.KEY or not sarvam.SERVICE_SECRET:
         raise SystemExit("Put SARVAM_API_KEY and VOICE_SERVICE_SECRET in backend/.env")
+    delete_old_recordings()
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

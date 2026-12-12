@@ -20,6 +20,7 @@ export const leadStages: LeadStage[] = [
 ]
 
 export type CallRecord = {
+  hasRecording?: boolean
   id: number
   contact: string
   phone: string

@@ -56,6 +56,7 @@ export async function getCalls(): Promise<CallRecord[]> {
     summary: r.summary,
     fields: r.fields,
     transcript: r.transcript,
+    hasRecording: Boolean(r.sessionId),
   }))
 }
 

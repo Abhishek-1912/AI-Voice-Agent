@@ -8,6 +8,22 @@ import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
 import { formatDuration, formatINR, type CallRecord } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
+function Recording({ id }: { id: number }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <p className="text-xs text-muted-foreground">No recording for this call.</p>;
+  return (
+    <audio
+      controls
+      preload="metadata"
+      src={`/api/recording/${id}`}
+      onError={() => setMissing(true)}
+      className="w-full"
+    >
+      Call recording
+    </audio>
+  );
+}
+
 export function CallExplorer({ calls }: { calls: CallRecord[] }) {
   const [selectedId, setSelectedId] = useState<number | undefined>(
     calls[0]?.id,
@@ -155,7 +171,11 @@ export function CallExplorer({ calls }: { calls: CallRecord[] }) {
                   </dd>
                 </div>
               </dl>
-              <p className="text-xs text-muted-foreground">Call audio is not recorded yet.</p>
+              {call.hasRecording ? (
+                <Recording key={call.id} id={call.id} />
+              ) : (
+                <p className="text-xs text-muted-foreground">No recording for this call.</p>
+              )}
             </div>
           </Panel>
 
