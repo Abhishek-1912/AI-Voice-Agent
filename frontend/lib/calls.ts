@@ -24,7 +24,7 @@ type NewCall = Pick<typeof calls.$inferInsert, 'leadId' | 'aiCallerId' | 'contac
 
 /** Records a new call, if the limits allow one. The server makes the session id; the browser never does. */
 export async function createCall(
-  business: { id: number; maxConcurrent: number | null; dailyMinutes: number | null },
+  business: { id: number; plan: string; maxConcurrent: number | null; dailyMinutes: number | null },
   values: NewCall,
 ): Promise<{ ok: true; call: typeof calls.$inferSelect; limits: Limits } | { ok: false; error: string }> {
   const limits = limitsFrom(process.env, business)

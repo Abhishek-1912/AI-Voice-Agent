@@ -58,6 +58,15 @@ after(async () => {
 })
 
 describe('monitoring and alerts', { timeout: 300_000 }, () => {
+  test('a test message can be sent to check that alerts arrive', async () => {
+    const run = spawn('node', ['scripts/monitor.mjs', '--test'], {
+      cwd: FRONTEND,
+      env: { ...process.env, ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/hook`, ALERT_EMAIL: '', VOICE_SERVICE_SECRET: t.secret },
+    })
+    assert.equal(await new Promise((resolve) => run.once('exit', resolve)), 0)
+    assert.match(alerts.pop(), /Vaani TEST/)
+  })
+
   test('nothing is sent while everything is well', async () => {
     await pause(5)
     assert.deepEqual(alerts, [])

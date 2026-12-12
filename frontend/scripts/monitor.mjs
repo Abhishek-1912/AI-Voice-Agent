@@ -2,6 +2,7 @@
 //
 //   node scripts/monitor.mjs          watches for ever, one look every MONITOR_SECONDS
 //   node scripts/monitor.mjs --once   one look; exit code 1 if something is wrong
+//   node scripts/monitor.mjs --test   sends a test message to every place set up; exit code 1 if one refuses
 //
 // Alerts go to ALERT_WEBHOOK_URL (Slack, Discord, Google Chat) and/or ALERT_EMAIL. HEARTBEAT_URL is opened after
 // every look, so an outside service can notice when this server, or this program, stops altogether.
@@ -102,8 +103,15 @@ async function alert(text) {
         Authorization: `Bearer ${env('RESEND_API_KEY')}`,
       }),
     )
-  for (const result of await Promise.allSettled(sends))
-    if (result.status === 'rejected') console.error(JSON.stringify({ service: 'monitor', event: 'alert.not_sent', error: result.reason.message }))
+  const refused = (await Promise.allSettled(sends)).filter((result) => result.status === 'rejected')
+  for (const result of refused) console.error(JSON.stringify({ service: 'monitor', event: 'alert.not_sent', error: result.reason.message }))
+  return { sent: sends.length - refused.length, refused: refused.length }
+}
+
+if (process.argv.includes('--test')) {
+  const { sent, refused } = await alert('Vaani TEST: alerts are set up. Nothing is wrong.')
+  console.log(`sent to ${sent} place(s), refused by ${refused}`)
+  process.exit(sent && !refused ? 0 : 1)
 }
 
 if (process.argv.includes('--once')) {

@@ -12,17 +12,33 @@ file=${2:?the backup file}
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 
 database() { echo "${DATABASE_URL:-$(cat "${DATABASE_URL_FILE:?set DATABASE_URL}")}"; }
-put_back() { pg_restore --no-owner --exit-on-error --single-transaction "$@" "$file"; }
+work=$(mktemp -d)
+name=
+url=
+tidy() {
+  rm -rf "$work"
+  [ -z "$name" ] || psql "$url" -qc "drop database $name"
+}
+trap tidy EXIT
+
+# put_back DATABASE [pg_restore options]: everything or nothing.
+put_back() {
+  into=$1
+  shift
+  pg_restore --no-owner "$@" --file="$work/all.sql" "$file"
+  # Tools newer than the database write one setting that the database does not know.
+  sed '1,40{/^SET transaction_timeout = /d;}' "$work/all.sql" >"$work/fit.sql"
+  psql "$into" -q -v ON_ERROR_STOP=1 --single-transaction -f "$work/fit.sql" >/dev/null
+}
 
 case $action in
   check)
     url=$(database)
     server=${url%%\?*}
+    psql "$url" -qc "create database vaani_restore_$$"
     name="vaani_restore_$$"
-    psql "$url" -qc "create database $name"
-    trap 'psql "$url" -qc "drop database $name"' EXIT
     copy="${server%/*}/$name"
-    put_back --dbname="$copy"
+    put_back "$copy"
     for table in user workspaces memberships leads calls call_events appointments usage_events jobs schema_migrations; do
       echo "$table $(psql "$copy" -Atc "select count(*) from \"$table\"")"
     done
@@ -30,7 +46,7 @@ case $action in
     ;;
   db)
     [ "${3:-}" = --yes ] || { echo "this replaces the database: add --yes" >&2; exit 1; }
-    put_back --clean --if-exists --dbname="$(database)"
+    put_back "$(database)" --clean --if-exists
     echo "database restored"
     ;;
   redis)

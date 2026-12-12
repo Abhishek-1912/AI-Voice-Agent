@@ -188,6 +188,8 @@ describe('limits', { timeout: 120_000 }, () => {
   before(async () => {
     c = await t.business('gamma')
     d = await t.business('delta')
+    // Two calls at once each, to reach the limit with few calls.
+    await t.rows('update workspaces set max_concurrent = 2 where id = any($1)', [[c.id, d.id]])
   })
 
   test('one business gets two lines and cannot block another', async () => {

@@ -116,6 +116,28 @@ Each needs its own data folder and its own `WORKER_URL` (the address the others 
 one service carries (0: it only passes calls on); `TOTAL_MAX_CONCURRENT` is the limit for all together. Do not
 use `docker compose --scale`: the copies would share one data folder.
 
+## Plans and limits
+
+| Plan | Calls at once, per business | Minutes a day, per business |
+|---|---|---|
+| Free | 6 | 60 |
+| Growth | 10 | 100 |
+| Professional | 25 | 250 |
+| Enterprise | agreed with each business | agreed with each business |
+
+Every call is at most 10 minutes. A running call sets aside its full length; when it ends, only the time the
+caller was connected is counted. Calls at once and minutes are separate settings. The paid plans are not on sale,
+and their numbers are starting values.
+
+**No plan gets more than the servers carry.** `TOTAL_MAX_CONCURRENT` (8 unless set) limits all businesses
+together, so Professional's 25 needs more voice services and a higher total, proven by a load test.
+`TOTAL_DAILY_MINUTES` (300) likewise caps the minutes of all businesses together.
+
+    pnpm plan:set 12 growth        # put business 12 on a plan; there is no payment yet
+
+A business can be given its own numbers in `workspaces.max_concurrent` and `daily_minutes`, which is how
+Enterprise limits are set.
+
 ## Settings
 
 | Name | Used by | Needed | Meaning |
@@ -132,7 +154,8 @@ use `docker compose --scale`: the copies would share one data folder.
 | `VOICE_HOST`, `VOICE_PORT`, `VOICE_DATA` | voice | no | address, port, data folder |
 | `RESEND_API_KEY`, `MAIL_FROM` | website | yes in production, or `MAIL_OUTBOX` | email |
 | `REDIS_URL` | voice | no, this machine | shared live state |
-| `TOTAL_MAX_CONCURRENT`, `ORG_MAX_CONCURRENT` | both / website | no, 5 and 2 | calls at once, for all and per business |
+| `TOTAL_MAX_CONCURRENT`, `TOTAL_DAILY_MINUTES` | both / website | no, 8 and 300 | what the servers carry, for all businesses together |
+| `PLAN_<NAME>_CONCURRENCY`, `PLAN_<NAME>_DAILY_MINUTES` | website | no, see above | a plan's limits |
 | `WORKER_MAX_CALLS`, `WORKER_URL`, `WORKER_ID` | voice | no | for more than one voice service |
 | `ORG_CALL_STARTS_PER_MINUTE` | voice | no, 20 | stops one business flooding the service |
 | `RETENTION_DAYS` | both | no, 90 | how long recordings and words are kept |
@@ -159,6 +182,7 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `006_plans` | which plan each business is on |
 | `005_voice_infrastructure` | the job list, call event record and measurements |
 | `004_deletion` | the deletion records and retained minute records; refused while a deletion is unfinished |
 | `003_integrity` | only the rules (links it cleared as broken stay cleared) |

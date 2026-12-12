@@ -80,13 +80,21 @@ async function redisServer(dir) {
 /** A real TURN server (coturn) on this machine. */
 async function turnServer(log, secret) {
   const port = await freePort()
+  let said = ''
   const child = spawn(
     'turnserver',
     ['-n', '--listening-ip', '127.0.0.1', '--relay-ip', '127.0.0.1', '--listening-port', String(port), '--use-auth-secret', `--static-auth-secret=${secret}`,
-      '--realm', 'vaani', '--allow-loopback-peers', '--no-tls', '--no-multicast-peers', '--log-file', 'stdout', '--simple-log'],
-    { stdio: ['ignore', log, log] },
+      '--realm', 'vaani',
+      // Older coturn (GitHub's) will not allow loopback peers without a password on its admin console.
+      '--allow-loopback-peers', `--cli-password=${randomUUID()}`, '--no-tls', '--no-multicast-peers', '--log-file', 'stdout', '--simple-log'],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
   )
-  await waitFor(() => answersStun(port), 'the TURN server', 10_000)
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (said = (said + chunk).slice(-4000)))
+  try {
+    await waitFor(() => answersStun(port), 'the TURN server', 20_000)
+  } catch (error) {
+    throw new Error(`${error.message}. It ${child.exitCode === null ? 'is still running' : `left with code ${child.exitCode}`} and said:\n${said}`)
+  }
   return {
     url: `turn:127.0.0.1:${port}?transport=udp`,
     stop: () => ended(child),

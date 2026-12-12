@@ -66,3 +66,12 @@ counts and fixed words only.
 
 `node scripts/monitor.mjs --once` prints what is wrong now. Until one of the first three settings is filled in,
 alerts only go to the log. A monitor on the same server cannot report that the server is down: use the heartbeat.
+
+## Checking that alerts arrive
+
+Set `ALERT_EMAIL` (with `RESEND_API_KEY`) or `ALERT_WEBHOOK_URL`, then send a test message:
+
+    docker compose run --rm monitor node scripts/monitor.mjs --test     # on the server
+    pnpm monitor --test                                                  # locally, from frontend/
+
+With `MAIL_FROM=onboarding@resend.dev`, Resend delivers only to the address that owns the Resend account.

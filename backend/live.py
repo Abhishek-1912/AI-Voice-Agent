@@ -35,7 +35,7 @@ from logs import event
 PORT = int(config.number("VOICE_PORT", 8766))
 HOST = config.read_env("VOICE_HOST") or "127.0.0.1"
 MAX_CALL_SECONDS = int(config.number("MAX_CALL_SECONDS", 600))
-MAX_ACTIVE_CALLS = int(config.number("TOTAL_MAX_CONCURRENT", 5))
+MAX_ACTIVE_CALLS = int(config.number("TOTAL_MAX_CONCURRENT", 8))
 RETRY_SECONDS = config.number("RETRY_SECONDS", 5)
 # Calls this one service can carry. 0 makes it only pass calls on to the others.
 WORKER_MAX_CALLS = int(config.number("WORKER_MAX_CALLS", MAX_ACTIVE_CALLS))

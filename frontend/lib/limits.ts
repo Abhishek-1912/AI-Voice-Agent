@@ -8,22 +8,40 @@ export type Limits = {
   orgDailyCalls: number
 }
 
+/**
+ * What each plan allows: calls at once, and minutes a day. The two are separate settings. The servers' own limit,
+ * TOTAL_MAX_CONCURRENT, still applies to everyone together, so no plan can get more than the servers carry.
+ *
+ * The paid plans are not on sale. Their minutes are placeholders (enough for every line once) until prices are set.
+ * A business can also be given its own numbers, which is how Enterprise is agreed.
+ */
+export const PLANS = {
+  free: { concurrent: 6, dailyMinutes: 60 },
+  growth: { concurrent: 10, dailyMinutes: 100 },
+  professional: { concurrent: 25, dailyMinutes: 250 },
+  enterprise: { concurrent: 25, dailyMinutes: 250 },
+}
+
 /** The shortest call worth starting. */
 const MIN_CALL_SECONDS = 30
 
 export function limitsFrom(
   env: Record<string, string | undefined>,
-  business?: { maxConcurrent: number | null; dailyMinutes: number | null },
+  business?: { plan?: string | null; maxConcurrent: number | null; dailyMinutes: number | null },
 ): Limits {
   const number = (name: string, fallback: number) => {
     const value = Number(env[name] || NaN)
     return Number.isInteger(value) && value >= 0 ? value : fallback
   }
+  const plan = business?.plan && Object.hasOwn(PLANS, business.plan) ? (business.plan as keyof typeof PLANS) : 'free'
+  // ORG_MAX_CONCURRENT and ORG_DAILY_MINUTES are the older names for the free plan's settings.
+  const older = (name: string, fallback: number) => (plan === 'free' ? number(name, fallback) : fallback)
+  const setting = (name: string, fallback: number) => number(`PLAN_${plan.toUpperCase()}_${name}`, fallback)
   return {
     maxCallSeconds: number('MAX_CALL_SECONDS', 600),
-    orgConcurrent: business?.maxConcurrent ?? number('ORG_MAX_CONCURRENT', 2),
-    totalConcurrent: number('TOTAL_MAX_CONCURRENT', 5),
-    orgDailySeconds: (business?.dailyMinutes ?? number('ORG_DAILY_MINUTES', 60)) * 60,
+    orgConcurrent: business?.maxConcurrent ?? setting('CONCURRENCY', older('ORG_MAX_CONCURRENT', PLANS[plan].concurrent)),
+    totalConcurrent: number('TOTAL_MAX_CONCURRENT', 8),
+    orgDailySeconds: (business?.dailyMinutes ?? setting('DAILY_MINUTES', older('ORG_DAILY_MINUTES', PLANS[plan].dailyMinutes))) * 60,
     totalDailySeconds: number('TOTAL_DAILY_MINUTES', 300) * 60,
     orgDailyCalls: number('ORG_DAILY_CALLS', 100),
   }

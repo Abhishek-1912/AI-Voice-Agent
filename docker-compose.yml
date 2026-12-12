@@ -101,6 +101,13 @@ services:
       MAIL_OUTBOX: ${MAIL_OUTBOX:-}
       OWNER_USER_ID: ${OWNER_USER_ID:-}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      # Calls at once on these servers, for all businesses together. The voice service has the same setting.
+      TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}
+      TOTAL_DAILY_MINUTES: ${TOTAL_DAILY_MINUTES:-300}
+      PLAN_FREE_CONCURRENCY: ${PLAN_FREE_CONCURRENCY:-}
+      PLAN_GROWTH_CONCURRENCY: ${PLAN_GROWTH_CONCURRENCY:-}
+      PLAN_PROFESSIONAL_CONCURRENCY: ${PLAN_PROFESSIONAL_CONCURRENCY:-}
+      PLAN_ENTERPRISE_CONCURRENCY: ${PLAN_ENTERPRISE_CONCURRENCY:-}
     secrets: [database_url, better_auth_secret, voice_service_secret]
     ports: ['127.0.0.1:${APP_PORT:-3000}:3000']
     depends_on:
@@ -113,7 +120,7 @@ services:
     environment:
       APP_URL: http://app:3000
       REDIS_URL: redis://redis:6379/0
-      TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-5}
+      TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
       # Recordings in a private S3-compatible bucket. Empty: they stay on this service's volume.
       S3_BUCKET: ${S3_BUCKET:-}

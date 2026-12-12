@@ -13,6 +13,8 @@
     "db:status": "node --env-file-if-exists=.env.local db/migrate.mjs status",
     "db:rollback": "node --env-file-if-exists=.env.local db/migrate.mjs down",
     "lint": "eslint . --max-warnings 0",
+    "plan:set": "node --env-file-if-exists=.env.local scripts/set-plan.mjs",
+    "monitor": "node --env-file-if-exists=.env.local scripts/monitor.mjs",
     "jobs:retry": "node --env-file-if-exists=.env.local scripts/retry-failed-jobs.mjs",
     "email:test": "node --env-file-if-exists=.env.local scripts/send-test-email.mjs"
   },
