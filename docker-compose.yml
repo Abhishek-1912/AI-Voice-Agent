@@ -1,0 +1,67 @@
+# The whole product on one machine. First: sh scripts/make-secrets.sh   Then: docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vaani
+      POSTGRES_USER: vaani
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'vaani', '-d', 'vaani']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: ./frontend
+    image: vaani-web
+    command: ['node', 'db/migrate.mjs', 'up']
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets: [database_url]
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    image: vaani-web
+    build: ./frontend
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
+      VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
+      BETTER_AUTH_URL: ${PUBLIC_URL:-http://localhost:3000}
+      VOICE_SERVICE_URL: http://voice:8766
+      # Emails go to Resend when both are set; otherwise they are written inside the container.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_OUTBOX: ${MAIL_OUTBOX:-}
+      OWNER_USER_ID: ${OWNER_USER_ID:-}
+    secrets: [database_url, better_auth_secret, voice_service_secret]
+    ports: ['127.0.0.1:${APP_PORT:-3000}:3000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  voice:
+    build: ./backend
+    image: vaani-voice
+    environment:
+      APP_URL: http://app:3000
+      SARVAM_API_KEY_FILE: /run/secrets/sarvam_api_key
+      VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
+    secrets: [sarvam_api_key, voice_service_secret]
+    volumes: [voice:/data]
+    restart: unless-stopped
+
+secrets:
+  postgres_password: { file: ./secrets/postgres_password }
+  database_url: { file: ./secrets/database_url }
+  better_auth_secret: { file: ./secrets/better_auth_secret }
+  voice_service_secret: { file: ./secrets/voice_service_secret }
+  sarvam_api_key: { file: ./secrets/sarvam_api_key }
+
+volumes:
+  db:
+  voice:

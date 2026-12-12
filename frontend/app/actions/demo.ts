@@ -1,5 +1,6 @@
 'use server'
 
+import { log } from '@/lib/log'
 import { and, count, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { demoRequests } from '@/lib/db/schema'
@@ -32,7 +33,7 @@ export async function requestDemo(_prev: DemoState, form: FormData): Promise<Dem
     await db.insert(demoRequests).values({ name, email, business, phone, volume: get('volume', 40) })
     return { ok: true }
   } catch (e) {
-    console.error('demo request failed', e)
+    log('error', 'demo.request_failed', { error: e })
     return { ok: false, error: 'Could not send. Please try again.' }
   }
 }

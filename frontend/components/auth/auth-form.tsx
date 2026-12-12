@@ -7,10 +7,13 @@ import { Button } from '@/components/ui/button'
 import { Field } from '@/components/workspace/form-fields'
 import { authClient } from '@/lib/auth-client'
 
-export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
+export function AuthForm({ mode, invite }: { mode: 'login' | 'signup'; invite?: string }) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [sentTo, setSentTo] = useState('')
   const signup = mode === 'signup'
+  const next = invite ?? '/app'
+  const keep = invite ? `?next=${encodeURIComponent(invite)}` : ''
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -20,15 +23,35 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     const value = (key: string) => String(data.get(key) ?? '').trim()
     const password = String(data.get('password') ?? '')
     const result = signup
-      ? await authClient.signUp.email({ email: value('email'), password, name: value('name'), businessName: value('businessName') })
-      : await authClient.signIn.email({ email: value('email'), password })
+      ? await authClient.signUp.email({ email: value('email'), password, name: value('name'), businessName: value('businessName') || 'My business', callbackURL: next })
+      : await authClient.signIn.email({ email: value('email'), password, callbackURL: next })
+    if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+      setError('Confirm your email first. We sent you a new link.')
+      setPending(false)
+      return
+    }
     if (result.error) {
       setError(result.error.message ?? 'Something went wrong. Try again.')
       setPending(false)
       return
     }
-    window.location.assign('/app')
+    // A new account cannot sign in until the link in the email is opened.
+    if (signup) setSentTo(value('email'))
+    else window.location.assign(next)
   }
+
+  if (sentTo)
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 py-10">
+        <Link href="/" aria-label="Vaani home">
+          <Logo />
+        </Link>
+        <h1 className="text-2xl font-semibold tracking-tight">Check your email</h1>
+        <p className="text-sm">We sent a link to {sentTo}. Open it to finish creating your account.</p>
+        <p className="text-sm text-muted-foreground">No email? Sign in with the same password and we will send it again.</p>
+        <Link href={`/login${keep}`} className="text-sm text-primary hover:underline">Go to sign in</Link>
+      </main>
+    )
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-10">
@@ -39,7 +62,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
       <form onSubmit={submit} method="post" className="flex flex-col gap-4">
         {signup && (
           <>
-            <Field label="Business name" name="businessName" required maxLength={120} autoComplete="organization" />
+            {!invite && <Field label="Business name" name="businessName" required maxLength={120} autoComplete="organization" />}
             <Field label="Your name" name="name" required maxLength={120} autoComplete="name" />
           </>
         )}
@@ -52,6 +75,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
           minLength={8}
           autoComplete={signup ? 'new-password' : 'current-password'}
         />
+        {!signup && (
+          <Link href="/forgot-password" className="self-start text-sm text-primary hover:underline">
+            Forgot your password?
+          </Link>
+        )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -63,7 +91,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
       </form>
       <p className="text-sm text-muted-foreground">
         {signup ? 'Already have an account? ' : 'New here? '}
-        <Link href={signup ? '/login' : '/signup'} className="text-primary hover:underline">
+        <Link href={`${signup ? '/login' : '/signup'}${keep}`} className="text-primary hover:underline">
           {signup ? 'Sign in' : 'Create an account'}
         </Link>
       </p>

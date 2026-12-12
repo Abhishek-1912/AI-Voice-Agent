@@ -8,9 +8,13 @@ import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
 import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
+import { log } from '@/lib/log'
+import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
 
 export type FormState = { ok: boolean; error?: string; message?: string }
+
+const forbidden: FormState = { ok: false, error: 'Only an owner or admin can do this.' }
 
 const consentValues = ['Verified', 'Missing', 'Revoked'] as const
 const directions = ['Inbound', 'Outbound'] as const
@@ -44,6 +48,7 @@ function halfHour(value: string) {
 
 export async function saveBusinessInfo(_prev: FormState, form: FormData): Promise<FormState> {
   const workspace = await requireWorkspace()
+  if (!can(workspace.role, 'business.edit')) return forbidden
   try {
     const opens = halfHour(text(form, 'opens', 5, true))
     const closes = halfHour(text(form, 'closes', 5, true))
@@ -177,6 +182,7 @@ export async function logCall(_prev: FormState, form: FormData): Promise<FormSta
 
 export async function saveAiCaller(_prev: FormState, form: FormData): Promise<FormState> {
   const workspace = await requireWorkspace()
+  if (!can(workspace.role, 'callers.edit')) return forbidden
   try {
     const id = Number(text(form, 'id', 12) || '0')
     if (!Number.isInteger(id) || id < 0) throw new Error('Invalid AI caller')
@@ -209,6 +215,7 @@ export type ImportState = FormState & { rejected?: string[] }
 
 export async function importLeads(_prev: ImportState, form: FormData): Promise<ImportState> {
   const workspace = await requireWorkspace()
+  if (!can(workspace.role, 'leads.import')) return forbidden
   try {
     const file = form.get('file')
     if (!(file instanceof File) || file.size === 0) throw new Error('Choose a CSV file')
@@ -227,7 +234,7 @@ export async function importLeads(_prev: ImportState, form: FormData): Promise<I
     const duplicates = repeated + rows.length - added.length
     return { ok: true, message: `Added ${added.length}. Duplicates skipped: ${duplicates}. Rejected: ${rejected.length}.`, rejected: rejected.slice(0, 20) }
   } catch (e) {
-    console.error('lead import failed', e)
+    log('error', 'leads.import_failed', { workspaceId: workspace.id, error: e })
     const message = e instanceof Error && !e.message.startsWith('Failed query') ? e.message : 'Could not read the file'
     return { ok: false, error: message }
   }

@@ -1,0 +1,15 @@
+line-length = 200
+extend-exclude = ["recordings", "callstate"]
+
+[lint]
+# Errors, unused code, likely bugs and import order.
+select = ["E", "F", "B", "I"]
+
+[lint.per-file-ignores]
+# These add their parent folder to the import path first.
+"devtools/voice_test.py" = ["E402"]
+"tests/fake_voice.py" = ["E402"]
+
+[lint.flake8-bugbear]
+# FastAPI declares dependencies and headers this way.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]

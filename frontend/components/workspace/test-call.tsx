@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { TranscriptLine } from '@/lib/db/schema'
 
-type Live = { pc: RTCPeerConnection; mic: MediaStream; sessionId: string; timer?: ReturnType<typeof setInterval> }
+type Live = { pc: RTCPeerConnection; mic: MediaStream; callId?: number; timer?: ReturnType<typeof setInterval> }
 
 export function TestCall({ callerId, leadId }: { callerId: number; leadId?: number }) {
   const [lines, setLines] = useState<TranscriptLine[]>([])
@@ -17,7 +17,7 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
     const response = await fetch('/api/live-call', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ callerId, sessionId: live.current?.sessionId, ...body }),
+      body: JSON.stringify(body),
     })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error)
@@ -30,8 +30,14 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
     live.current?.pc.close()
   }
 
-  // Leaving the page must release the microphone.
-  useEffect(() => hangUp, [])
+  // Leaving or closing the page releases the microphone and hangs up. The server saves the call either way.
+  useEffect(() => {
+    window.addEventListener('pagehide', hangUp)
+    return () => {
+      window.removeEventListener('pagehide', hangUp)
+      hangUp()
+    }
+  }, [])
 
   async function start() {
     setState('connecting')
@@ -46,7 +52,7 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
       return
     }
     const pc = new RTCPeerConnection()
-    live.current = { pc, mic, sessionId: crypto.randomUUID() }
+    live.current = { pc, mic }
     try {
       mic.getTracks().forEach((track) => pc.addTrack(track, mic))
       pc.ontrack = (event) => {
@@ -62,15 +68,16 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
         pc.addEventListener('icegatheringstatechange', done)
         setTimeout(resolve, 3000)
       })
-      const answer = await api({ action: 'offer', leadId, sdp: pc.localDescription!.sdp })
-      await pc.setRemoteDescription(answer)
+      const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, sdp: pc.localDescription!.sdp })
+      live.current.callId = callId
+      await pc.setRemoteDescription({ sdp, type })
       setState('live')
-      setStatus('Connected. Just talk. You can interrupt.')
+      setStatus('Connected. Just talk. You can interrupt after the opening.')
       live.current.timer = setInterval(async () => {
         try {
-          const data = await api({ action: 'sync' })
+          const data = await api({ action: 'sync', callId })
           setLines(data.transcript)
-          if (data.done) end()
+          if (data.state === 'COMPLETED' || data.state === 'FAILED' || data.state === 'CANCELLED') end()
         } catch {
           // The next tick tries again.
         }
@@ -84,17 +91,29 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
   }
 
   async function end() {
-    if (!live.current) return
+    const callId = live.current?.callId
+    if (!callId) return
     hangUp()
+    live.current = null
     setState('ending')
     setStatus('Saving summary...')
     try {
-      const data = await api({ action: 'end' })
-      setStatus(`Saved in Calls. ${data.summary}`)
+      await api({ action: 'end', callId })
+      // The server writes the summary after the call; wait a little for it.
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const data = await api({ action: 'sync', callId })
+        setLines(data.transcript)
+        if (data.done) {
+          setStatus(`Saved in Calls. ${data.summary}`)
+          setState('idle')
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+      }
+      setStatus('The call is saved. The summary will appear in Calls shortly.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Something went wrong')
     }
-    live.current = null
     setState('idle')
   }
 

@@ -29,7 +29,7 @@ export function SiteFooter() {
         <div className="flex flex-col gap-3">
           <Logo />
           <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-            AI phone callers for Indian businesses. Working name — final brand to be decided.
+            AI voice assistant for Indian businesses. Working name — final brand to be decided.
           </p>
         </div>
         {columns.map((c) => (

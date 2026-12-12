@@ -1,7 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "voice-test", "runtimeExecutable": "python3", "runtimeArgs": ["backend/voice_test.py"], "port": 8765 },
+    { "name": "voice-test", "runtimeExecutable": "backend/.venv/bin/python", "runtimeArgs": ["backend/devtools/voice_test.py"], "port": 8765 },
     { "name": "live-voice", "runtimeExecutable": "backend/.venv/bin/python", "runtimeArgs": ["backend/live.py"], "port": 8766 },
     { "name": "app", "runtimeExecutable": "node", "runtimeArgs": ["frontend/node_modules/next/dist/bin/next", "dev", "frontend"], "port": 3000 }
   ]

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'Terms of use — Vaani' }
 const sections = [
   {
     heading: 'The service',
-    body: 'Vaani is software that lets a business use an AI caller to make and answer phone calls. It is in early access and is not yet generally available.',
+    body: 'Vaani is software that lets a business set up an AI voice assistant and try it in the browser, and keep a list of its leads. It is in early access. It does not make or answer phone calls yet.',
   },
   {
     heading: 'Your responsibility',
@@ -22,7 +22,7 @@ const sections = [
   },
   {
     heading: 'Price and payment',
-    body: 'The planned price is ₹5 per connected minute, plus a monthly phone number fee and 18% GST. The final price is confirmed with you before you pay.',
+    body: 'Early access is free, with a daily limit, and nothing is charged. When paid plans start, the price is shown and confirmed with you before you pay.',
   },
   {
     heading: 'Governing law',

@@ -1,16 +1,16 @@
 import Image from 'next/image'
 
 const capabilities = [
-  'Clinics: take appointment requests and remind patients',
-  'Schools and coaching: answer admission questions and follow up',
-  'Real estate: call new enquiries and ask budget, location and timing',
-  'Shops and service businesses: note orders and requests when you are busy',
+  'Clinics: note appointment requests',
+  'Schools and coaching: answer admission questions',
+  'Real estate: ask budget, location and timing',
+  'Shops and service businesses: note orders and requests',
 ]
 
 const funnel = [
-  { label: 'Leads', value: 1000 },
-  { label: 'Connected', value: 620 },
-  { label: 'Interested', value: 240 },
+  { label: 'New', value: 1000 },
+  { label: 'Contacted', value: 620 },
+  { label: 'Qualified', value: 240 },
   { label: 'Appointment', value: 110 },
   { label: 'Visited', value: 70 },
   { label: 'Won', value: 25 },
@@ -33,7 +33,7 @@ export function IndustriesSection() {
         <div className="flex flex-col gap-6">
           <p className="font-mono text-xs uppercase tracking-wider text-primary">For any business that uses the phone</p>
           <h2 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-            Every enquiry called quickly. Every visit tracked to a result.
+            Ready for the questions your customers ask.
           </h2>
           <ul className="flex flex-col gap-3">
             {capabilities.map((c) => (
@@ -48,7 +48,7 @@ export function IndustriesSection() {
 
       <div className="mt-16 rounded-2xl border border-border bg-card p-6 md:p-8">
         <div className="flex flex-col justify-between gap-2 md:flex-row md:items-end">
-          <h3 className="text-xl font-semibold">See results stage by stage</h3>
+          <h3 className="text-xl font-semibold">Track your leads by stage</h3>
           <p className="text-xs text-muted-foreground">Illustrative example · not customer data</p>
         </div>
         <ol className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-6">

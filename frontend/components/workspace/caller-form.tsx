@@ -27,6 +27,10 @@ export function CallerForm({ values }: { values: CallerValues }) {
       <Field label="Name" name="name" required maxLength={120} defaultValue={values.name} />
       <SelectField label="Language" name="language" options={callerLanguages} defaultValue={values.language ?? 'Telugu'} />
       <Field label="First thing it says" name="greeting" required maxLength={400} defaultValue={values.greeting} className="md:col-span-2" />
+      <p className="text-xs text-muted-foreground md:col-span-2">
+        Every call first says that it is an AI assistant and that the call is recorded. You cannot turn this off, so do not
+        repeat it above.
+      </p>
       <label className="flex flex-col gap-1.5 text-sm md:col-span-2">
         <span className="text-muted-foreground">What should it do? *</span>
         <textarea name="instructions" required maxLength={4000} rows={5} defaultValue={values.instructions} className={areaClass} />

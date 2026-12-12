@@ -1,0 +1,125 @@
+import 'server-only'
+import { createHash, randomBytes } from 'node:crypto'
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { invitations, memberships, workspaces } from '@/lib/db/schema'
+import { sendMail } from '@/lib/mailer'
+import { can, mayManage, roles, type Role } from '@/lib/permissions'
+
+const DAYS_VALID = 7
+const MAX_OPEN = 20
+const NOT_ALLOWED = 'You are not allowed to do that.'
+
+export type Actor = { id: number; userId: string; role: Role; name: string }
+type Result = { ok: true; message?: string } | { ok: false; error: string }
+
+const hash = (token: string) => createHash('sha256').update(token).digest('hex')
+const isRole = (value: string): value is Role => (roles as readonly string[]).includes(value)
+const open = () => and(isNull(invitations.acceptedAt), gt(invitations.expiresAt, sql`now()`))
+
+export async function listMembers(workspaceId: number) {
+  const { rows } = await db.execute<{ userId: string; name: string; email: string; role: Role }>(sql`
+    select m.user_id as "userId", u.name, u.email, m.role
+    from memberships m join "user" u on u.id = m.user_id
+    where m.workspace_id = ${workspaceId}
+    order by m.created_at, u.email`)
+  return rows
+}
+
+export function listInvitations(workspaceId: number) {
+  return db
+    .select({ id: invitations.id, email: invitations.email, role: invitations.role })
+    .from(invitations)
+    .where(and(eq(invitations.workspaceId, workspaceId), open()))
+    .orderBy(asc(invitations.createdAt))
+}
+
+export async function invite(actor: Actor, address: string, role: string): Promise<Result> {
+  if (!isRole(role) || !can(actor.role, 'team.manage') || !mayManage(actor.role, role)) return { ok: false, error: NOT_ALLOWED }
+  const email = address.trim().toLowerCase()
+  if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Enter a valid email address.' }
+  if ((await listMembers(actor.id)).some((m) => m.email.toLowerCase() === email)) return { ok: false, error: 'This person is already in your team.' }
+
+  const token = randomBytes(32).toString('base64url')
+  const tooMany = await db.transaction(async (tx) => {
+    // A new invitation to the same address replaces the old one.
+    await tx.delete(invitations).where(and(eq(invitations.workspaceId, actor.id), eq(invitations.email, email), isNull(invitations.acceptedAt)))
+    const waiting = await tx.select({ id: invitations.id }).from(invitations).where(and(eq(invitations.workspaceId, actor.id), open()))
+    if (waiting.length >= MAX_OPEN) return true
+    await tx.insert(invitations).values({
+      workspaceId: actor.id,
+      email,
+      role,
+      tokenHash: hash(token),
+      invitedBy: actor.userId,
+      expiresAt: new Date(Date.now() + DAYS_VALID * 24 * 3600_000),
+    })
+    return false
+  })
+  if (tooMany) return { ok: false, error: `You have ${MAX_OPEN} invitations waiting. Cancel some first.` }
+
+  try {
+    await sendMail({
+      to: email,
+      subject: 'You are invited to a team on Vaani',
+      text: `You are invited to join "${actor.name}" as ${role}. Open this link within ${DAYS_VALID} days:\n\n${process.env.BETTER_AUTH_URL}/invite/${token}\n\nIf you did not expect this, ignore this email.`,
+    })
+  } catch {
+    await db.delete(invitations).where(eq(invitations.tokenHash, hash(token)))
+    return { ok: false, error: 'The invitation email could not be sent. Try again.' }
+  }
+  return { ok: true, message: `Invitation sent to ${email}.` }
+}
+
+export async function revokeInvitation(actor: Actor, invitationId: number): Promise<Result> {
+  const mine = and(eq(invitations.id, invitationId), eq(invitations.workspaceId, actor.id), isNull(invitations.acceptedAt))
+  const [found] = Number.isInteger(invitationId) ? await db.select({ role: invitations.role }).from(invitations).where(mine) : []
+  if (!found || !can(actor.role, 'team.manage') || !mayManage(actor.role, found.role)) return { ok: false, error: NOT_ALLOWED }
+  await db.delete(invitations).where(mine)
+  return { ok: true, message: 'Invitation cancelled.' }
+}
+
+/** Changes one member's role (or removes them, with null). A business always keeps an owner. */
+async function changeMember(actor: Actor, userId: string, role: Role | null): Promise<Result> {
+  return db.transaction(async (tx): Promise<Result> => {
+    const team = await tx.select().from(memberships).where(eq(memberships.workspaceId, actor.id)).for('update')
+    // The actor's role is read again inside the lock: it may just have changed.
+    const me = team.find((m) => m.userId === actor.userId)
+    const target = team.find((m) => m.userId === userId)
+    const allowed =
+      me && target && (role === null ? can(me.role, 'team.manage') && mayManage(me.role, target.role) : can(me.role, 'roles.change'))
+    if (!allowed) return { ok: false, error: NOT_ALLOWED }
+    if (target.role === 'owner' && role !== 'owner' && team.filter((m) => m.role === 'owner').length === 1)
+      return { ok: false, error: 'A business needs at least one owner.' }
+    const theirs = and(eq(memberships.workspaceId, actor.id), eq(memberships.userId, userId))
+    if (role === null) await tx.delete(memberships).where(theirs)
+    else await tx.update(memberships).set({ role }).where(theirs)
+    return { ok: true, message: role === null ? 'Removed.' : 'Role changed.' }
+  })
+}
+
+export const removeMember = (actor: Actor, userId: string) => changeMember(actor, userId, null)
+
+export async function setRole(actor: Actor, userId: string, role: string): Promise<Result> {
+  return isRole(role) ? changeMember(actor, userId, role) : { ok: false, error: NOT_ALLOWED }
+}
+
+export async function findInvitation(token: string) {
+  const [found] = await db
+    .select({ email: invitations.email, role: invitations.role, business: workspaces.name })
+    .from(invitations)
+    .innerJoin(workspaces, eq(workspaces.id, invitations.workspaceId))
+    .where(and(eq(invitations.tokenHash, hash(token)), open()))
+  return found
+}
+
+/** Makes the signed-in person a member, if the invitation was sent to their confirmed email. Works once. */
+export async function acceptInvitation(token: string, user: { id: string; email: string; emailVerified: boolean }) {
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select().from(invitations).where(and(eq(invitations.tokenHash, hash(token)), open())).for('update')
+    if (!found || !user.emailVerified || found.email !== user.email.toLowerCase()) return null
+    await tx.insert(memberships).values({ workspaceId: found.workspaceId, userId: user.id, role: found.role }).onConflictDoNothing()
+    await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, found.id))
+    return found.workspaceId
+  })
+}

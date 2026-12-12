@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { Logo } from '@/components/logo'
+import { DeleteButton } from '@/components/workspace/delete-button'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
@@ -57,6 +58,9 @@ export default async function EnquiriesPage() {
               </span>
               <span className="font-mono text-xs text-muted-foreground">
                 {r.createdAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+              </span>
+              <span className="self-end">
+                <DeleteButton url={`/api/demo-requests/${r.id}`} label="Delete" confirmText="Delete this enquiry? This cannot be undone." />
               </span>
             </li>
           ))}

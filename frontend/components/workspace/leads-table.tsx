@@ -6,6 +6,7 @@ import { Plus, Search } from "lucide-react";
 import { updateLeadStage } from "@/app/actions/workspace";
 import { Button } from "@/components/ui/button";
 import { AddLeadForm } from "@/components/workspace/add-lead-form";
+import { DeleteButton } from "@/components/workspace/delete-button";
 import { ImportLeadsForm } from "@/components/workspace/import-leads-form";
 import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
 import { leadStages, type Lead, type LeadStage } from "@/lib/demo-data";
@@ -36,7 +37,7 @@ function StageSelect({ lead }: { lead: Lead }) {
   );
 }
 
-export function LeadsTable({ leads }: { leads: Lead[] }) {
+export function LeadsTable({ leads, canImport, canDelete }: { leads: Lead[]; canImport: boolean; canDelete: boolean }) {
   const [stage, setStage] = useState<LeadStage | "All">("All");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -57,7 +58,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
   return (
     <>
       {adding && <AddLeadForm onDone={() => setAdding(false)} />}
-      <ImportLeadsForm />
+      {canImport && <ImportLeadsForm />}
       <Panel>
         <div className="flex flex-col gap-3 border-b border-border p-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -119,6 +120,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                 <th className="px-4 py-2.5 font-medium">Source</th>
                 <th className="px-4 py-2.5 font-medium">Consent</th>
                 <th className="px-4 py-2.5 font-medium">Last activity</th>
+                <th className="px-4 py-2.5"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -150,12 +152,21 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                     {l.lastActivity}
                   </td>
+                  <td className="px-4 py-3">
+                    {canDelete && (
+                      <DeleteButton
+                        url={`/api/leads/${l.id}`}
+                        label="Delete"
+                        confirmText={`Delete ${l.name}, with their calls, recordings and appointments? This cannot be undone.`}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-10 text-center text-muted-foreground"
                   >
                     {leads.length === 0

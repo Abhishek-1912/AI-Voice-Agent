@@ -3,6 +3,7 @@ import { desc, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { aiCallers, calls, leads } from '@/lib/db/schema'
 import { requireWorkspace } from '@/lib/workspace'
+import { activeStates } from '@/lib/call-state'
 import type { CallRecord, Lead, LeadStage } from '@/lib/demo-data'
 
 const istFormat = new Intl.DateTimeFormat('en-IN', {
@@ -56,7 +57,8 @@ export async function getCalls(): Promise<CallRecord[]> {
     summary: r.summary,
     fields: r.fields,
     transcript: r.transcript,
-    hasRecording: Boolean(r.sessionId),
+    hasRecording: Boolean(r.sessionId) && !r.recordingDeletedAt && r.durationSec > 0,
+    running: (activeStates as readonly string[]).includes(r.state ?? ''),
   }))
 }
 

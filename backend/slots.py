@@ -1,7 +1,7 @@
 """Appointment times: 30 minute slots inside the business hours (India time), one booking per slot."""
 from datetime import timedelta
 
-from voice_test import IST
+from rules import IST
 
 LENGTH = timedelta(minutes=30)
 # Opening and closing in minutes after midnight, then weekly holidays as bits (Monday = 1 ... Sunday = 64).
@@ -99,7 +99,10 @@ if __name__ == "__main__":
     from datetime import datetime
 
     now = datetime(2026, 12, 12, 15, 0, tzinfo=IST)
-    at = lambda h, m=0, d=12: datetime(2026, 12, d, h, m, tzinfo=IST)
+
+    def at(h, m=0, d=12):
+        return datetime(2026, 12, d, h, m, tzinfo=IST)
+
     assert check(at(16, 10), set(), now)[0] == "free"
     assert check(at(9), set(), now)[0] == "past"
     assert check(at(16), {at(16), at(16, 30)}, now) == ("taken", [at(17), at(17, 30)])

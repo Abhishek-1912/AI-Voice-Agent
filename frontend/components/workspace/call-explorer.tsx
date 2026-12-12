@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DeleteButton } from "@/components/workspace/delete-button";
 import { LogCallForm } from "@/components/workspace/log-call-form";
 import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
 import { formatDuration, formatINR, type CallRecord } from "@/lib/demo-data";
@@ -24,7 +25,7 @@ function Recording({ id }: { id: number }) {
   );
 }
 
-export function CallExplorer({ calls }: { calls: CallRecord[] }) {
+export function CallExplorer({ calls, canDelete }: { calls: CallRecord[]; canDelete: boolean }) {
   const [selectedId, setSelectedId] = useState<number | undefined>(
     calls[0]?.id,
   );
@@ -175,6 +176,23 @@ export function CallExplorer({ calls }: { calls: CallRecord[] }) {
                 <Recording key={call.id} id={call.id} />
               ) : (
                 <p className="text-xs text-muted-foreground">No recording for this call.</p>
+              )}
+              {canDelete && !call.running && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  {call.hasRecording && (
+                    <DeleteButton
+                      url={`/api/calls/${call.id}/recording`}
+                      label="Delete recording"
+                      confirmText="Delete the audio of this call? This cannot be undone."
+                    />
+                  )}
+                  <DeleteButton
+                    key={call.id}
+                    url={`/api/calls/${call.id}`}
+                    label="Delete call"
+                    confirmText="Delete this call with its recording, transcript and summary? This cannot be undone."
+                  />
+                </div>
               )}
             </div>
           </Panel>

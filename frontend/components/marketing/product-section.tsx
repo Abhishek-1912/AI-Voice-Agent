@@ -4,7 +4,7 @@ const steps = [
   {
     icon: Sparkles,
     title: 'Describe',
-    body: 'Write what your AI caller should say and ask. Pick a language and voice, or start from a ready example.',
+    body: 'Write what your AI caller should say and ask. Pick a language, or start from a ready example.',
   },
   {
     icon: FlaskConical,
@@ -13,8 +13,8 @@ const steps = [
   },
   {
     icon: PhoneForwarded,
-    title: 'Go live',
-    body: 'Connect a phone number, add your customer list and read the summary of every call.',
+    title: 'Review',
+    body: 'Read the recording, transcript and summary of each call. Real phone numbers are coming.',
   },
 ]
 

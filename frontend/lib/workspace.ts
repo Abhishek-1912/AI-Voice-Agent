@@ -1,26 +1,64 @@
 import 'server-only'
-import { eq } from 'drizzle-orm'
-import { headers } from 'next/headers'
+import { asc, eq, sql } from 'drizzle-orm'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { workspaces } from '@/lib/db/schema'
+import { memberships, workspaces } from '@/lib/db/schema'
+import type { Role } from '@/lib/permissions'
+
+/** Which of the person's businesses they are working in. Only ever trusted if they are a member of it. */
+const ORG_COOKIE = 'org'
+
+export async function chooseWorkspace(id: number) {
+  ;(await cookies()).set(ORG_COOKIE, String(id), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: process.env.BETTER_AUTH_URL?.startsWith('https://') ?? false,
+    maxAge: 365 * 24 * 3600,
+  })
+}
+
+const membershipsOf = (userId: string) =>
+  db
+    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role })
+    .from(memberships)
+    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+    .where(eq(memberships.userId, userId))
+    .orderBy(asc(memberships.createdAt), asc(workspaces.id))
+
+/** A person with no business gets their own. */
+async function createFirstWorkspace(userId: string, businessName: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
+    const [existing] = await tx.select({ id: memberships.workspaceId }).from(memberships).where(eq(memberships.userId, userId)).limit(1)
+    if (existing) return
+    const [workspace] = await tx
+      .insert(workspaces)
+      .values({ ownerId: userId, name: businessName.trim().slice(0, 120) || 'My business' })
+      .returning({ id: workspaces.id })
+    await tx.insert(memberships).values({ workspaceId: workspace.id, userId, role: 'owner' })
+  })
+}
 
 /**
- * The signed-in user's business. Every read and write of customer data must take the workspace id
- * from here, never from the browser.
+ * The signed-in person, the business they are working in and their role there. Every read and write of
+ * customer data must take the workspace id from here, never from the browser.
  */
 export const requireWorkspace = cache(async () => {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) redirect('/login')
 
-  const { id: ownerId, name, businessName } = session.user
-  await db
-    .insert(workspaces)
-    .values({ ownerId, name: businessName.trim().slice(0, 120) || 'My business' })
-    .onConflictDoNothing({ target: workspaces.ownerId })
-  const [workspace] = await db.select().from(workspaces).where(eq(workspaces.ownerId, ownerId))
+  const { id: userId, name, businessName } = session.user
+  let mine = await membershipsOf(userId)
+  if (mine.length === 0) {
+    await createFirstWorkspace(userId, businessName)
+    mine = await membershipsOf(userId)
+  }
+  const chosen = Number((await cookies()).get(ORG_COOKIE)?.value)
+  const current = mine.find((m) => m.id === chosen) ?? mine[0]
 
-  return { id: workspace.id, name: workspace.name, userName: name }
+  return { id: current.id, name: current.name, role: current.role as Role, userId, userName: name, organizations: mine }
 })

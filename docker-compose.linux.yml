@@ -1,0 +1,14 @@
+# For a Linux server with real browser calls. Call audio is UDP straight between the caller and the voice
+# service, which Docker's private network blocks, so the voice service uses the server's own network.
+#   docker compose -f docker-compose.yml -f docker-compose.linux.yml up -d --build
+services:
+  app:
+    environment:
+      VOICE_SERVICE_URL: http://host.docker.internal:8766
+    extra_hosts: ['host.docker.internal:host-gateway']
+  voice:
+    network_mode: host
+    environment:
+      APP_URL: http://127.0.0.1:3000
+      # Docker's bridge address: the website container can reach it, the internet cannot.
+      VOICE_HOST: 172.17.0.1

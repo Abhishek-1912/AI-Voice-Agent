@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, ne } from 'drizzle-orm'
+import { and, asc, eq, gte, ne, sql } from 'drizzle-orm'
 import { connection } from 'next/server'
 import { setAppointmentStatus } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
@@ -22,7 +22,7 @@ export default async function AppointmentsPage() {
       and(
         eq(appointments.workspaceId, workspace.id),
         ne(appointments.status, 'Cancelled'),
-        gte(appointments.startsAt, new Date(Date.now() - 86_400_000)),
+        gte(appointments.startsAt, sql`now() - interval '1 day'`),
       ),
     )
     .orderBy(asc(appointments.startsAt))

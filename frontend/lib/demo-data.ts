@@ -21,6 +21,8 @@ export const leadStages: LeadStage[] = [
 
 export type CallRecord = {
   hasRecording?: boolean
+  /** True while the voice service still has the call. */
+  running?: boolean
   id: number
   contact: string
   phone: string

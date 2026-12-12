@@ -1,13 +1,18 @@
 import Link from 'next/link'
 import { buttonVariants } from '@/components/ui/button'
 import { CallerForm } from '@/components/workspace/caller-form'
+import { DeleteButton } from '@/components/workspace/delete-button'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { TestCall } from '@/components/workspace/test-call'
 import { getAiCallers } from '@/lib/db/queries'
+import { can } from '@/lib/permissions'
 import { templates, type TemplateKey } from '@/lib/templates'
 import { cn } from '@/lib/utils'
+import { requireWorkspace } from '@/lib/workspace'
 
 export default async function AiCallersPage({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
+  const { role } = await requireWorkspace()
+  const edit = can(role, 'callers.edit')
   const callers = await getAiCallers()
   const { template } = await searchParams
   const key: TemplateKey = template && Object.hasOwn(templates, template) ? (template as TemplateKey) : 'general'
@@ -16,11 +21,26 @@ export default async function AiCallersPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader title="AI callers" description="Write what each AI caller should say and do." />
       {callers.map((c) => (
-        <Panel key={c.id} title={c.name}>
-          <CallerForm values={c} />
+        <Panel
+          key={c.id}
+          title={c.name}
+          action={
+            can(role, 'data.delete') && (
+              <DeleteButton
+                url={`/api/ai-callers/${c.id}`}
+                label="Delete"
+                confirmText={`Delete the AI caller "${c.name}"? Past calls stay. This cannot be undone.`}
+              />
+            )
+          }
+        >
+          <fieldset disabled={!edit}>
+            <CallerForm values={c} />
+          </fieldset>
           <TestCall callerId={c.id} />
         </Panel>
       ))}
+      {edit && (
       <Panel title="New AI caller">
         <div className="flex flex-wrap gap-2 px-5 pt-5">
           <span className="self-center text-sm text-muted-foreground">Start from:</span>
@@ -37,6 +57,7 @@ export default async function AiCallersPage({ searchParams }: { searchParams: Pr
         </div>
         <CallerForm key={`${key}-${callers.length}`} values={templates[key]} />
       </Panel>
+      )}
     </>
   )
 }

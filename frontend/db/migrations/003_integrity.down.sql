@@ -1,0 +1,14 @@
+alter table calls drop constraint calls_lead;
+alter table calls drop constraint calls_ai_caller;
+alter table calls add constraint calls_ai_caller_id_fkey foreign key (ai_caller_id) references ai_callers(id) on delete set null;
+alter table ai_callers drop constraint ai_callers_of_workspace;
+alter table leads drop constraint leads_of_workspace;
+alter table usage_events drop constraint usage_events_seconds;
+alter table calls drop constraint calls_duration;
+alter table calls drop constraint calls_direction;
+alter table appointments drop constraint appointments_status;
+alter table leads drop constraint leads_consent;
+alter table leads drop constraint leads_stage;
+alter table ai_callers drop constraint ai_callers_language;
+alter table workspaces drop constraint workspaces_closed_days;
+alter table workspaces drop constraint workspaces_hours;

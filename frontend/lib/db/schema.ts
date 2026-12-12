@@ -1,12 +1,13 @@
 import { sql } from 'drizzle-orm'
-import { integer, jsonb, numeric, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core'
+import { integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
 
 export type ExtractedField = { label: string; value: string; confidence?: number }
 export type TranscriptLine = { speaker: 'AI' | 'Caller'; text: string; t: string }
 
 export const workspaces = pgTable('workspaces', {
   id: serial('id').primaryKey(),
-  ownerId: text('owner_id').notNull().unique(),
+  // Who created it. Access comes from memberships, not from this.
+  ownerId: text('owner_id'),
   webhookKey: text('webhook_key').notNull().unique().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   name: text('name').notNull(),
   address: text('address').notNull().default(''),
@@ -15,6 +16,31 @@ export const workspaces = pgTable('workspaces', {
   opens: integer('opens').notNull().default(540),
   closes: integer('closes').notNull().default(1260),
   closedDays: integer('closed_days').notNull().default(0),
+  maxConcurrent: integer('max_concurrent'),
+  dailyMinutes: integer('daily_minutes'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const memberships = pgTable(
+  'memberships',
+  {
+    workspaceId: integer('workspace_id').notNull(),
+    userId: text('user_id').notNull(),
+    role: text('role').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
+)
+
+export const invitations = pgTable('invitations', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  email: text('email').notNull(),
+  role: text('role').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  invitedBy: text('invited_by'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -51,6 +77,17 @@ export const calls = pgTable('calls', {
   workspaceId: integer('workspace_id').notNull(),
   leadId: integer('lead_id'),
   sessionId: text('session_id'),
+  // Set for calls the AI handled; null for calls typed in by hand. See lib/call-state.ts.
+  state: text('state'),
+  stateReason: text('state_reason').notNull().default(''),
+  aiCallerId: integer('ai_caller_id'),
+  maxSeconds: integer('max_seconds').notNull().default(600),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  processing: text('processing').notNull().default('none'),
+  processingAttempts: integer('processing_attempts').notNull().default(0),
+  processingAt: timestamp('processing_at', { withTimezone: true }),
+  recordingDeletedAt: timestamp('recording_deleted_at', { withTimezone: true }),
+  contentDeletedAt: timestamp('content_deleted_at', { withTimezone: true }),
   contact: text('contact').notNull(),
   phone: text('phone').notNull(),
   direction: text('direction').notNull(),
@@ -86,5 +123,19 @@ export const appointments = pgTable('appointments', {
   phone: text('phone').notNull().default('—'),
   startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
   status: text('status').notNull().default('Requested'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const usageEvents = pgTable('usage_events', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  sessionId: text('session_id').notNull().unique(),
+  agent: text('agent').notNull().default(''),
+  seconds: integer('seconds').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+})
+
+export const pendingDeletions = pgTable('pending_deletions', {
+  sessionId: text('session_id').primaryKey(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

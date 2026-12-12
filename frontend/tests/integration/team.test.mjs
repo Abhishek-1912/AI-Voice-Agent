@@ -1,0 +1,199 @@
+// Several people in one business: invitations, roles, and keeping businesses apart.
+import assert from 'node:assert/strict'
+import { after, before, describe, test } from 'node:test'
+import { APP, start } from './harness.mjs'
+
+let t, a, b, admin, member
+before(
+  async () => {
+    t = await start()
+    a = await t.business('alpha')
+    b = await t.business('beta')
+    admin = await t.person('admin')
+    member = await t.person('member')
+  },
+  { timeout: 120_000 },
+)
+after(() => t.stop())
+
+const count = async (query, values) => (await t.one(query, values)).count
+const roleOf = async (workspace, who) => (await t.one('select role from memberships where workspace_id = $1 and user_id = $2', [workspace.id, who.userId]))?.role
+
+/** Adds new cookies, keeping only the latest choice of business. */
+const jar = (old, added) => [old, added].filter(Boolean).join('; ').replace(/org=\d+; (?=.*org=)/g, '')
+
+async function formWith(page, who, ...parts) {
+  const found = (await t.forms(page, who)).find((form) => parts.every((part) => form.html.includes(part)))
+  assert.ok(found, `no form with ${parts.join(' + ')} on ${page}`)
+  return found
+}
+
+async function invite(by, email, role) {
+  const sent = t.mail().length
+  const answer = await t.submit(await formWith('/app/team', by, 'name="email"'), by, { email, role })
+  if (t.mail().length === sent) return { answer }
+  return { answer, path: new URL(t.linkIn(await t.mailFor(email, 'You are invited'))).pathname }
+}
+
+/** Opens the invitation and presses Join. Returns the person with their cookie for that business. */
+async function accept(who, path) {
+  const answer = await t.submit(await formWith(path, who, 'name="token"'), who)
+  who.cookie = jar(who.cookie, answer.cookies)
+  return answer
+}
+
+describe('invitations', { timeout: 200_000 }, () => {
+  test('an invited person joins the business with the chosen role', async () => {
+    const { path } = await invite(a, admin.email, 'admin')
+    await accept(admin, path)
+    assert.equal(await roleOf(a, admin), 'admin')
+    const { path: second } = await invite(a, member.email, 'member')
+    await accept(member, second)
+    assert.equal(await roleOf(a, member), 'member')
+    // They joined; they did not get a business of their own.
+    assert.equal(await count('select count(*)::int from memberships where user_id = $1', [member.userId]), 1)
+    assert.match((await t.request('/app', { cookie: member.cookie })).text, /Biz alpha/)
+  })
+
+  test('the link works once, only for that email, and not after it expires or is cancelled', async () => {
+    const stranger = await t.person('stranger')
+    const guest = await t.person('guest')
+    const { path } = await invite(a, guest.email, 'member')
+
+    assert.match((await t.request(path, { cookie: stranger.cookie })).text, /sent to another email address/)
+    assert.equal((await t.request(path)).status, 200) // signed out: asks to sign in, reveals no business data
+    assert.equal(await roleOf(a, stranger), undefined)
+
+    await t.db.query(`update invitations set expires_at = now() - interval '1 second' where email = $1`, [guest.email])
+    assert.match((await t.request(path, { cookie: guest.cookie })).text, /no longer valid/)
+
+    const { path: fresh } = await invite(a, guest.email, 'member')
+    const form = await formWith(fresh, guest, 'name="token"')
+    await t.submit(await formWith('/app/team', a, guest.email, 'Cancel'), a)
+    await t.submit(form, guest)
+    assert.equal(await roleOf(a, guest), undefined)
+
+    const { path: last } = await invite(a, guest.email, 'member')
+    const join = await formWith(last, guest, 'name="token"')
+    await t.submit(join, guest)
+    await t.db.query('delete from memberships where user_id = $1', [guest.userId])
+    await t.submit(join, guest)
+    assert.equal(await roleOf(a, guest), undefined)
+  })
+
+  test('someone who has no account can sign up from the link and lands in that business', async () => {
+    const email = 'newcomer@example.test'
+    const { path } = await invite(a, email, 'member')
+    assert.match((await t.request(path)).text, new RegExp(`/signup\\?next=${encodeURIComponent(path)}`))
+    await t.request('/api/auth/sign-up/email', { method: 'POST', body: { email, password: 'long-password', name: 'New', businessName: 'My business', callbackURL: path } })
+    const verified = await t.request(t.linkIn(await t.mailFor(email, 'Confirm')))
+    assert.equal(new URL(verified.location, APP).pathname, path)
+    const newcomer = { cookie: verified.cookies }
+    await accept(newcomer, path)
+    assert.equal(await count('select count(*)::int from memberships m join "user" u on u.id = m.user_id where u.email = $1', [email]), 1)
+  })
+})
+
+describe('what each role may do', { timeout: 200_000 }, () => {
+  let call, lead
+
+  before(async () => {
+    lead = await t.one(`insert into leads (workspace_id, name, phone, consent) values ($1, 'Shared Person', '+919876500001', 'Verified') returning id`, [a.id])
+    const browser = t.call({ ...member, callerId: a.callerId }, { hold: 4 })
+    const started = await browser.started
+    assert.equal(started.status, 200) // members can make test calls
+    await browser.left
+    call = await t.finished(started.callId)
+  })
+
+  test('a member sees the business data and their calls count for the business', async () => {
+    assert.equal(call.workspace_id, a.id)
+    assert.equal(await count('select count(*)::int from usage_events where workspace_id = $1', [a.id]), 1)
+    assert.match((await t.request('/app/leads', { cookie: member.cookie })).text, /Shared Person/)
+    assert.equal((await t.request(`/api/recording/${call.id}`, { cookie: member.cookie })).status, 200)
+    await t.submit(await formWith('/app/appointments', member, 'name="startsAt"'), member, { name: 'Added by member', startsAt: '2027-03-02T11:00' })
+    assert.equal(await count(`select count(*)::int from appointments where workspace_id = $1 and name = 'Added by member'`, [a.id]), 1)
+  })
+
+  test('a member cannot delete, change settings, import, manage the team or see secrets', async () => {
+    for (const path of [`/api/calls/${call.id}`, `/api/calls/${call.id}/recording`, `/api/leads/${lead.id}`, `/api/ai-callers/${a.callerId}`]) {
+      assert.equal((await t.request(path, { method: 'DELETE', cookie: member.cookie })).status, 403, path)
+    }
+    // Forms only an admin is shown, sent by the member anyway.
+    const csv = new File(['name,phone\nImported,9876500003'], 'leads.csv', { type: 'text/csv' })
+    await t.submit(await formWith('/app/leads', admin, 'type="file"'), member, { file: csv })
+    assert.equal(await count(`select count(*)::int from leads where name = 'Imported'`), 0)
+    await t.submit(await formWith('/app/business', admin, 'name="fees"'), member, { fees: 'changed by member' })
+    await t.submit(await formWith('/app/agents', admin, 'alpha caller'), member, { name: 'changed by member' })
+    await t.submit(await formWith('/app/team', admin, 'name="email"'), member, { email: 'friend@example.test', role: 'member' })
+    await t.submit(await formWith('/app/team', a, admin.userId, 'Remove'), member)
+    assert.notEqual((await t.one('select fees from workspaces where id = $1', [a.id])).fees, 'changed by member')
+    assert.equal((await t.one('select name from ai_callers where id = $1', [a.callerId])).name, 'alpha caller')
+    assert.equal(await count(`select count(*)::int from invitations where email = 'friend@example.test'`), 0)
+    assert.equal(await roleOf(a, admin), 'admin')
+    const { key } = await t.one('select webhook_key as key from workspaces where id = $1', [a.id])
+    assert.equal((await t.request('/app/leads', { cookie: member.cookie })).text.includes(key), false)
+    assert.ok((await t.request('/app/leads', { cookie: admin.cookie })).text.includes(key))
+    assert.match((await t.request('/app/billing', { cookie: member.cookie })).text, /Only an owner or admin/)
+  })
+
+  test('an admin changes settings but not roles, and cannot touch owners or other admins', async () => {
+    await t.submit(await formWith('/app/business', admin, 'name="fees"'), admin, { fees: 'set by admin' })
+    assert.equal((await t.one('select fees from workspaces where id = $1', [a.id])).fees, 'set by admin')
+    const roleForm = await formWith('/app/team', a, member.userId, 'name="role"')
+    await t.submit(roleForm, admin, { role: 'owner' })
+    assert.equal(await roleOf(a, member), 'member')
+    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), admin, { userId: a.userId })
+    assert.equal(await roleOf(a, a), 'owner')
+    const { answer } = await invite(admin, 'boss@example.test', 'owner')
+    assert.equal(answer.status, 200)
+    assert.equal(await count(`select count(*)::int from invitations where email = 'boss@example.test'`), 0)
+  })
+
+  test('an owner changes roles, and a business always keeps an owner', async () => {
+    const roleForm = await formWith('/app/team', a, member.userId, 'name="role"')
+    await t.submit(roleForm, a, { role: 'admin' })
+    assert.equal(await roleOf(a, member), 'admin')
+    await t.submit(roleForm, a, { role: 'member' })
+    await t.submit(roleForm, a, { userId: a.userId, role: 'member' })
+    assert.equal(await roleOf(a, a), 'owner')
+    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), a, { userId: a.userId })
+    assert.equal(await roleOf(a, a), 'owner')
+  })
+})
+
+describe('businesses stay apart', { timeout: 200_000 }, () => {
+  test('choosing another business in the cookie does nothing for a non-member', async () => {
+    const forged = `${member.cookie}; org=${b.id}`
+    const page = await t.request('/app', { cookie: forged })
+    assert.equal(page.text.includes('Biz beta'), false)
+    assert.equal((await t.request(`/api/ai-callers/${b.callerId}`, { method: 'DELETE', cookie: forged })).status, 403)
+  })
+
+  test('another business cannot change this team or use its invitations', async () => {
+    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), b)
+    await t.submit(await formWith('/app/team', a, member.userId, 'name="role"'), b, { role: 'owner' })
+    assert.equal(await roleOf(a, member), 'member')
+    assert.equal(await roleOf(b, member), undefined)
+    assert.equal((await t.request('/app/team', { cookie: b.cookie })).text.includes(member.email), false)
+  })
+
+  test('a person in two businesses works in one at a time', async () => {
+    const { path } = await invite(b, member.email, 'member')
+    await accept(member, path) // accepting switches to beta
+    let page = await t.request('/app/leads', { cookie: member.cookie })
+    assert.equal(page.text.includes('Shared Person'), false)
+    const toAlpha = await t.submit(await formWith('/app/team', member, 'name="workspaceId"'), member, { workspaceId: String(a.id) })
+    member.cookie = jar(member.cookie, toAlpha.cookies)
+    page = await t.request('/app/leads', { cookie: member.cookie })
+    assert.match(page.text, /Shared Person/)
+  })
+
+  test('a removed person loses access at once', async () => {
+    const call = await t.one('select id from calls where workspace_id = $1 limit 1', [a.id])
+    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), a)
+    assert.equal(await roleOf(a, member), undefined)
+    assert.equal((await t.request(`/api/recording/${call.id}`, { cookie: member.cookie })).status, 404)
+    assert.equal((await t.request('/app/leads', { cookie: member.cookie })).text.includes('Shared Person'), false)
+  })
+})

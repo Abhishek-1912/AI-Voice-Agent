@@ -1,0 +1,36 @@
+import re
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+import lifecycle
+import rules
+
+NOW = datetime(2026, 12, 14, 10, 0, tzinfo=rules.IST)  # a Monday
+
+
+class RuleTests(unittest.TestCase):
+    def test_the_time_is_read_by_the_model_given_and_the_day_by_code(self):
+        asked = []
+
+        def complete(system, messages, max_tokens, temperature):
+            asked.append(messages[0]["content"])
+            return '{"date": "2026-12-20", "time": "17:00"}'
+
+        wanted = rules.asked_time([{"role": "user", "content": "tomorrow at 5"}], NOW, complete)
+        self.assertEqual(wanted, datetime(2026, 12, 15, 17, 0, tzinfo=rules.IST))
+        self.assertEqual(asked, ["Caller: tomorrow at 5"])
+
+    def test_a_summary_drops_details_that_were_not_said(self):
+        answer = '{"outcome": "Visit", "summary": "Wants a visit.", "fields": {"Name": "Ravi", "Budget": "not mentioned"}}'
+        result = rules.summarize({"transcript": [], "collect": "Name"}, lambda *args: answer)
+        self.assertEqual(result["fields"], [{"label": "Name", "value": "Ravi"}])
+
+    def test_recordings_are_kept_as_long_as_transcripts(self):
+        website = (Path(__file__).parents[2] / "frontend/lib/retention.ts").read_text()
+        days = int(re.search(r"RETENTION_DAYS = (\d+)", website).group(1))
+        self.assertEqual(lifecycle.KEEP_SECONDS, days * 24 * 3600)
+
+
+if __name__ == "__main__":
+    unittest.main()

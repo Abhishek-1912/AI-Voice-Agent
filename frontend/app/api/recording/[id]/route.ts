@@ -12,10 +12,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const id = Number((await params).id)
   if (!Number.isInteger(id) || id <= 0) return fail('No recording', 404)
   const [call] = await db
-    .select({ sessionId: calls.sessionId })
+    .select({ sessionId: calls.sessionId, deletedAt: calls.recordingDeletedAt })
     .from(calls)
     .where(and(eq(calls.id, id), eq(calls.workspaceId, workspace.id)))
-  if (!call?.sessionId) return fail('No recording', 404)
+  if (!call?.sessionId || call.deletedAt) return fail('No recording', 404)
 
   const headers: Record<string, string> = { 'X-Voice-Secret': process.env.VOICE_SERVICE_SECRET ?? '' }
   const range = request.headers.get('range')

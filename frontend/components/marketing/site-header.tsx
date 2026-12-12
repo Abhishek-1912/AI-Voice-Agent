@@ -33,9 +33,9 @@ export function SiteHeader() {
           <Link href="/login" className={cn(buttonVariants({ variant: 'ghost', size: 'lg' }), 'hidden sm:inline-flex')}>
             Sign in
           </Link>
-          <a href="/#demo" className={cn(buttonVariants({ size: 'lg' }), 'px-4')}>
+          <Link href="/#demo" className={cn(buttonVariants({ size: 'lg' }), 'px-4')}>
             Book a demo
-          </a>
+          </Link>
         </div>
       </div>
     </header>

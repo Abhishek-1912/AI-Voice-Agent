@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { AppSidebar } from '@/components/workspace/app-sidebar'
+import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
 
 export const metadata: Metadata = {
@@ -11,7 +12,13 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
   const workspace = await requireWorkspace()
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
-      <AppSidebar businessName={workspace.name} userName={workspace.userName} />
+      <AppSidebar
+        workspaceId={workspace.id}
+        businessName={workspace.name}
+        userName={workspace.userName}
+        organizations={workspace.organizations.map((o) => ({ id: o.id, name: o.name }))}
+        showBilling={can(workspace.role, 'billing.view')}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="border-b border-signal/40 bg-signal/15 px-4 py-2 text-center text-xs text-foreground md:px-8">
           Early version — real phone calls, campaigns and payments are not built yet.

@@ -1,0 +1,118 @@
+// Versioned migrations: upgrading old databases, rolling back, and matching the code.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { after, before, describe, test } from 'node:test'
+import { getMigrations } from 'better-auth/db/migration'
+import { getTableColumns, getTableName, isTable } from 'drizzle-orm'
+import pg from 'pg'
+import { authOptions } from '../../lib/auth-options.ts'
+import * as schema from '../../lib/db/schema.ts'
+import { createDatabase, FRONTEND } from './harness.mjs'
+
+let database, pool
+const migrate = (...args) =>
+  execFileSync('node', ['db/migrate.mjs', ...args], { cwd: FRONTEND, env: { ...process.env, DATABASE_URL: database.url }, stdio: 'pipe' }).toString()
+const rows = async (q, values) => (await pool.query(q, values)).rows
+const user = (id, verified = false) =>
+  pool.query(`insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", "businessName") values ($1, $1, $1 || '@example.test', $2, now(), now(), 'Biz')`, [id, verified])
+const OLD_GREETING = 'నమస్కారం, నేను AI అసిస్టెంట్‌ని. ఈ కాల్ రికార్డ్ కావచ్చు. మీకు ఎలా సహాయం చేయగలను?'
+
+async function fresh() {
+  database = await createDatabase()
+  pool = new pg.Pool({ connectionString: database.url })
+}
+async function drop() {
+  await pool.end()
+  await database.drop()
+}
+
+/** What a database from before Sprint 0 holds. */
+async function oldData() {
+  await user('old')
+  await pool.query(`insert into workspaces (owner_id, name) values ('old', 'Biz')`)
+  await pool.query(`insert into ai_callers (workspace_id, name, language, greeting, instructions) values (1, 'a', 'Telugu', $1, 'x'), (1, 'b', 'Telugu', 'My own words', 'x')`, [OLD_GREETING])
+  await pool.query(`insert into leads (workspace_id, name, phone) values (1, 'L', '+919000000001')`)
+  await pool.query(`insert into calls (workspace_id, session_id, lead_id, contact, phone, direction, status, outcome, duration_sec) values (1, '11111111-1111-1111-1111-111111111111', 1, 'c', '—', 'Inbound', 'Completed', 'o', 40), (1, null, 999, 'typed', '—', 'Inbound', 'Busy', 'o', 60)`)
+}
+
+describe('upgrading an old database', () => {
+  before(async () => {
+    await fresh()
+    migrate('up', '--to', '000_baseline.sql')
+    await oldData()
+  })
+  after(drop)
+
+  test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql/)
+    assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
+    assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
+    assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
+    assert.deepEqual((await rows('select greeting from ai_callers order by id')).map((r) => r.greeting), ['మీకు ఎలా సహాయం చేయగలను?', 'My own words'])
+    assert.deepEqual(await rows('select workspace_id, user_id, role from memberships'), [{ workspace_id: 1, user_id: 'old', role: 'owner' }])
+    // A call that pointed at a lead that is gone keeps its row and loses the dead link.
+    assert.deepEqual((await rows('select lead_id from calls order by id')).map((r) => r.lead_id), [1, null])
+
+    await user('new')
+    assert.doesNotMatch(migrate('up'), /Applied/)
+    assert.deepEqual(await rows(`select "emailVerified" from "user" where id = 'new'`), [{ emailVerified: false }])
+  })
+
+  test('status lists every migration and notices an edited one', async () => {
+    assert.match(migrate('status'), /applied\s+000_baseline\.sql[\s\S]*applied\s+003_integrity\.sql/)
+    await pool.query(`update schema_migrations set checksum = 'other' where name = '001_sprint0_safety.sql'`)
+    assert.match(migrate('status'), /CHANGED\s+001_sprint0_safety\.sql/)
+  })
+
+  test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
+    assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 003_integrity\.sql/)
+    assert.match(migrate('down', '--steps', '2', '--yes'), /Rolled back 002[\s\S]*Rolled back 001/)
+    assert.match(migrate('status'), /pending\s+001_sprint0_safety\.sql/)
+    for (const [table, n] of [['"user"', 2], ['workspaces', 1], ['ai_callers', 2], ['leads', 1], ['calls', 2]]) {
+      assert.deepEqual(await rows(`select count(*)::int as n from ${table}`), [{ n }], table)
+    }
+    assert.throws(() => migrate('down', '--yes'), /cannot be rolled back/)
+    migrate('up')
+    assert.equal((await rows('select * from memberships')).length, 1)
+  })
+})
+
+describe('a new database', () => {
+  before(async () => {
+    await fresh()
+    migrate('up')
+  })
+  after(drop)
+
+  test('has everything the login library needs', async () => {
+    const plan = await getMigrations({ ...authOptions, database: pool })
+    assert.deepEqual([plan.toBeCreated, plan.toBeAdded], [[], []])
+  })
+
+  test('matches the table definitions in the code', async () => {
+    for (const table of Object.values(schema).filter(isTable)) {
+      const name = getTableName(table)
+      const inCode = Object.values(getTableColumns(table)).map((c) => c.name).sort()
+      const inDatabase = (await rows('select column_name from information_schema.columns where table_name = $1', [name])).map((r) => r.column_name).sort()
+      assert.deepEqual(inCode, inDatabase, name)
+    }
+  })
+
+  test('refuses rows that break the rules, including links to another business', async () => {
+    await user('a', true)
+    await user('b', true)
+    await pool.query(`insert into workspaces (name) values ('A'), ('B')`)
+    await pool.query(`insert into leads (workspace_id, name, phone) values (2, 'theirs', '+919000000002')`)
+    const lead = (await rows('select id from leads'))[0].id
+    const refused = async (query) => assert.rejects(pool.query(query), /violates/, query)
+    await refused(`insert into calls (workspace_id, lead_id, contact, phone, direction, status, outcome) values (1, ${lead}, 'x', '—', 'Inbound', 'Completed', 'o')`)
+    await refused(`insert into leads (workspace_id, name, phone, stage) values (1, 'x', '1', 'Bogus')`)
+    await refused(`insert into leads (workspace_id, name, phone, consent) values (1, 'x', '2', 'Maybe')`)
+    await refused(`insert into memberships (workspace_id, user_id, role) values (1, 'a', 'boss')`)
+    await refused(`insert into ai_callers (workspace_id, name, language, greeting, instructions) values (1, 'a', 'Klingon', 'g', 'i')`)
+    await refused(`update workspaces set closes = opens`)
+    await pool.query(`insert into memberships (workspace_id, user_id, role) values (1, 'a', 'owner'), (1, 'b', 'member')`)
+    await refused(`insert into memberships (workspace_id, user_id, role) values (1, 'b', 'admin')`)
+  })
+})

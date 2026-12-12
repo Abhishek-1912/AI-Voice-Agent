@@ -5,6 +5,10 @@ export const metadata: Metadata = { title: 'Refund policy — Vaani' }
 
 const sections = [
   {
+    heading: 'Today',
+    body: 'Nothing is charged during early access. The rules below apply once paid plans start.',
+  },
+  {
     heading: 'Unused balance',
     body: 'If you close your account, unused paid balance is refunded to the original payment method.',
   },

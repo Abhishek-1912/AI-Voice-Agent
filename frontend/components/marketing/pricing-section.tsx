@@ -1,26 +1,30 @@
 import Link from 'next/link'
 import { Check } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
+import { limitsFrom } from '@/lib/limits'
 import { cn } from '@/lib/utils'
+
+// The same limit the app enforces, so the website cannot say something else.
+const dailyMinutes = limitsFrom(process.env).orgDailySeconds / 60
 
 const plans = [
   {
     name: 'Early access',
-    price: '₹0',
-    cadence: 'platform fee',
-    usage: '₹5 / connected min',
-    credits: 'Pay as you use',
-    features: ['AI callers in 3 languages', 'Test calls in the browser', 'Transcript and summary', 'Ready templates'],
+    price: 'Free',
+    cadence: 'while we build',
+    usage: `Up to ${dailyMinutes} min a day`,
+    credits: 'Browser calls',
+    features: ['AI callers in 3 languages', 'Calls in the browser', 'Recording, transcript and summary', 'Ready templates'],
     cta: 'Start free',
     href: '/signup',
     featured: false,
   },
   {
-    name: 'Growth',
+    name: 'Phone calls',
     price: 'Soon',
-    cadence: 'monthly plan',
-    usage: 'Lower rate',
-    credits: 'Minutes included',
+    cadence: 'paid plans',
+    usage: 'Planned ₹5 / min',
+    credits: 'Not on sale yet',
     features: ['Real phone numbers', 'Calling a customer list', 'Retries and calling hours', 'Result tracking'],
     cta: 'Book a demo',
     href: '#demo',
@@ -30,9 +34,9 @@ const plans = [
     name: 'Enterprise',
     price: 'Custom',
     cadence: 'high volume',
-    usage: 'Volume rate',
+    usage: 'To be agreed',
     credits: 'As agreed',
-    features: ['Higher call volume', 'Help with setup', 'Custom needs', 'Priority support'],
+    features: ['Help with setup', 'Custom needs'],
     cta: 'Talk to us',
     href: '#demo',
     featured: false,
@@ -40,12 +44,12 @@ const plans = [
 ]
 
 const terms = [
-  ['Connected calls only', 'No charge for unanswered or busy calls.'],
-  ['Phone number', 'A separate monthly fee, told before you buy.'],
-  ['Taxes', 'Prices exclude 18% GST.'],
-  ['Spend control', 'Calls stop when your balance is zero.'],
-  ['Early access', 'Phone calls and paid plans are not available yet.'],
-  ['Price', 'Planned price, confirmed with you before you pay.'],
+  ['Today', 'Calls run in your browser. No phone rings yet.'],
+  ['No charge', 'Nothing is billed during early access.'],
+  ['Daily limit', `Each business can use up to ${dailyMinutes} minutes a day.`],
+  ['Planned price', 'Confirmed with you before you ever pay.'],
+  ['Taxes', 'Planned prices exclude 18% GST.'],
+  ['Phone number', 'When phone calls start, a number will have a separate monthly fee.'],
 ]
 
 export function PricingSection() {
@@ -54,7 +58,7 @@ export function PricingSection() {
       <div className="flex max-w-2xl flex-col gap-4">
         <h2 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">Simple pricing.</h2>
         <p className="leading-relaxed text-muted-foreground">
-          Usage, phone number and taxes are shown separately. You confirm the price before you pay anything.
+          Free to try today. You confirm any price before you pay.
         </p>
       </div>
       <div className="mt-10 grid gap-4 lg:grid-cols-3">

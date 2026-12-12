@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
+/* Copied from the shadcn package (MIT), so its command-line tool is not a dependency. */
+@import './shadcn.css';
 
 @custom-variant dark (&:is(.dark *));
 

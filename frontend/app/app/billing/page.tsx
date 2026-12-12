@@ -1,6 +1,7 @@
 import { connection } from 'next/server'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { minutes, usageByCaller, usageByMonth } from '@/lib/usage'
+import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
 
 const monthName = (month: string) =>
@@ -9,6 +10,8 @@ const monthName = (month: string) =>
 export default async function BillingPage() {
   await connection()
   const workspace = await requireWorkspace()
+  if (!can(workspace.role, 'billing.view'))
+    return <p className="text-sm text-muted-foreground">Only an owner or admin can see usage.</p>
   const [months, callers] = await Promise.all([usageByMonth(workspace.id), usageByCaller(workspace.id)])
   const current = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
   const now = months.find((m) => m.month === current) ?? { calls: 0, seconds: 0 }

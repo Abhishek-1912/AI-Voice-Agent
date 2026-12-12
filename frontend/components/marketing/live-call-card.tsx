@@ -23,8 +23,8 @@ export function LiveCallCard() {
             <PhoneCall className="size-4" />
           </span>
           <div>
-            <p className="text-sm font-medium">Incoming · Sample caller</p>
-            <p className="font-mono text-xs text-ink-foreground/60">Hindi · example call</p>
+            <p className="text-sm font-medium">Sample conversation</p>
+            <p className="font-mono text-xs text-ink-foreground/60">Hindi · example</p>
           </div>
         </div>
         <span className="flex items-center gap-2 rounded-full bg-ink-foreground/10 px-3 py-1 text-xs">
