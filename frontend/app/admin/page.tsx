@@ -8,6 +8,7 @@ import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { demoRequests } from '@/lib/db/schema'
+import { minutes, usageThisMonth } from '@/lib/usage'
 
 export const metadata: Metadata = { title: 'Owner — Vaani', robots: { index: false } }
 
@@ -17,6 +18,7 @@ export default async function EnquiriesPage() {
   if (!session) redirect('/login')
   if (session.user.id !== process.env.OWNER_USER_ID) notFound()
 
+  const usage = await usageThisMonth()
   const rows = await db.select().from(demoRequests).orderBy(desc(demoRequests.createdAt)).limit(200)
 
   return (
@@ -27,6 +29,20 @@ export default async function EnquiriesPage() {
           Go to my business workspace
         </Link>
       </div>
+      <PageHeader title="Minutes used this month" description="What each business used. Only you can see this." />
+      <Panel>
+        {usage.length === 0 && <p className="p-10 text-center text-sm text-muted-foreground">No calls this month.</p>}
+        <ul className="divide-y divide-border">
+          {usage.map((u) => (
+            <li key={u.id} className="flex justify-between gap-4 px-5 py-3 text-sm">
+              <span className="font-medium">{u.name}</span>
+              <span className="text-muted-foreground">
+                {u.calls} calls · {minutes(u.seconds)} min
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
       <PageHeader title="Demo enquiries" description="People who asked for a demo on the website. Only you can see this." />
       <Panel>
         {rows.length === 0 && <p className="p-10 text-center text-sm text-muted-foreground">No enquiries yet.</p>}

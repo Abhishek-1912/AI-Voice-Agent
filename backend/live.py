@@ -243,12 +243,14 @@ async def run_call(connection, call, session_id, language, greeting, instruction
 
     @transport.event_handler("on_client_connected")
     async def greet(transport, client):
+        call["started"] = time.monotonic()
         await recorder.start_recording()
         call["saying"] = greeting
         await worker.queue_frames([TTSSpeakFrame(greeting)])
 
     @transport.event_handler("on_client_disconnected")
     async def hang_up(transport, client):
+        call["ended"] = call["ended"] or time.monotonic()
         await worker.cancel()
 
     runner = WorkerRunner(handle_sigint=False)
@@ -256,6 +258,7 @@ async def run_call(connection, call, session_id, language, greeting, instruction
     try:
         await asyncio.wait_for(runner.run(), MAX_CALL_SECONDS)
     finally:
+        call["ended"] = call["ended"] or time.monotonic()
         call["done"] = True
 
 
@@ -292,7 +295,7 @@ async def offer(body: Offer):
         calls.pop(next(iter(calls)))
     booked = {slots.start_of(t) for t in body.booked}
     call = calls[body.sessionId] = {
-        "lines": [], "task": None, "done": False, "hours": (body.opens, body.closes, body.closedDays), "booked": booked, "slot": None, "saying": ""
+        "lines": [], "task": None, "done": False, "started": None, "ended": None, "hours": (body.opens, body.closes, body.closedDays), "booked": booked, "slot": None, "saying": ""
     }
 
     async def start(connection):
@@ -303,9 +306,16 @@ async def offer(body: Offer):
     )
 
 
+def connected_seconds(call):
+    """How long the caller has been connected. This is what a business is charged for."""
+    if call["started"] is None:
+        return 0
+    return round((call["ended"] or time.monotonic()) - call["started"])
+
+
 def state(call):
     slot = call["slot"].isoformat() if call["slot"] else None
-    return {"lines": call["lines"], "done": call["done"], "slot": slot}
+    return {"lines": call["lines"], "done": call["done"], "slot": slot, "seconds": connected_seconds(call)}
 
 
 @app.get("/live/transcript/{session_id}")
@@ -323,6 +333,7 @@ async def stop(session_id: str):
         raise HTTPException(404, "Call not found")
     if call["task"] and not call["done"]:
         call["task"].cancel()
+    call["ended"] = call["ended"] or time.monotonic()
     call["done"] = True
     return state(call)
 

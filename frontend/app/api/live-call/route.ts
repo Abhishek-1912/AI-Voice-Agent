@@ -25,15 +25,19 @@ type Saved = typeof calls.$inferSelect
 async function sync(saved: Saved, path: string, method: 'GET' | 'POST') {
   const response = await voice(`${path}/${saved.sessionId}`, method === 'POST' ? {} : undefined)
   if (!response.ok) return { transcript: saved.transcript, done: true, slot: null }
-  const data: { lines: { speaker: 'AI' | 'Caller'; text: string }[]; done: boolean; slot: string | null } = await response.json()
-  if (data.lines.length <= saved.transcript.length) return { transcript: saved.transcript, done: data.done, slot: data.slot }
+  const data: { lines: { speaker: 'AI' | 'Caller'; text: string }[]; done: boolean; slot: string | null; seconds: number } =
+    await response.json()
 
-  const elapsed = Math.min(Math.round((Date.now() - saved.startedAt.getTime()) / 1000), 3600)
+  const durationSec = data.seconds
+  const newLines = data.lines.slice(saved.transcript.length)
   const transcript: TranscriptLine[] = [
     ...saved.transcript,
-    ...data.lines.slice(saved.transcript.length).map((line) => ({ ...line, t: clock(elapsed) })),
+    ...newLines.map((line) => ({ ...line, t: clock(durationSec) })),
   ]
-  await db.update(calls).set({ transcript, durationSec: elapsed }).where(eq(calls.id, saved.id))
+  // Saved on every check, so the minutes are right even if the page is closed mid-call.
+  if (newLines.length || durationSec !== saved.durationSec) {
+    await db.update(calls).set({ transcript, durationSec }).where(eq(calls.id, saved.id))
+  }
   return { transcript, done: data.done, slot: data.slot }
 }
 
