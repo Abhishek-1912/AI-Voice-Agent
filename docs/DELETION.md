@@ -47,6 +47,8 @@ The database itself refuses any change that would leave a business without an ow
   added, they must be blocked in the same places and removed by this job.
 * With object storage, the voice service's delete removes the stored copy; the job waits until that succeeds. A
   bucket with versioning would keep old versions: leave it off, or add a rule that removes them.
+* Backups keep what was deleted until they age out (`BACKUP_KEEP_DAYS`, 14 days). Say so in the privacy notice,
+  and after restoring a backup, delete again what had been deleted since it was made.
 * Jobs and call events go with the call. Redis holds unsent call reports until they are delivered.
 
 ## Decisions still needed

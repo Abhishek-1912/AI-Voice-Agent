@@ -45,7 +45,8 @@ Some networks (office firewalls, some mobile and public Wi-Fi) block direct UDP.
 without a TURN relay. The code supports one; **you have to run it**. It was tested with coturn on one computer,
 not across real networks.
 
-1. A server with a public IP address (it may be the same machine) running coturn:
+1. A server with a public IP address (it may be the same machine) running coturn. The Linux Docker files include
+   it (`--profile turn`, settings `PUBLIC_IP` and `TURN_SECRET`; never start it with an empty secret). By hand:
 
        turnserver -n --realm your-domain --use-auth-secret --static-auth-secret=LONG_RANDOM_SECRET \
          --external-ip PUBLIC_IP --min-port 49152 --max-port 65535 --no-multicast-peers
@@ -192,6 +193,6 @@ fixing the cause: `pnpm jobs:retry` (Docker: `docker compose exec app node scrip
 
 The `reply` delay starts when the system decides the caller has finished, so the pause it waits for before
 deciding is not included. The metrics are in the text format Prometheus reads. Both services write one JSON object per line to their output.
-Alert on: `request.failed`, `call.failed`, `call.not_started`, `report.failed`, `job.failed`, `jobs.unavailable`,
+A monitor is included: see `RECOVERY.md`. Log events worth watching: `provider.error`, `request.failed`, `call.failed`, `call.not_started`, `report.failed`, `job.failed`, `jobs.unavailable`,
 `redis.unavailable`, `heartbeat.failed`, `call.adopted`, `recording.upload_failed`, `recording.delete_failed`,
-`mail.failed`, `health.database`, and `unreportedCalls` staying above zero. No monitoring service is connected yet.
+`mail.failed`, `health.database`, and `unreportedCalls` staying above zero.

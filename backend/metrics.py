@@ -12,6 +12,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 class CallMetrics:
     def __init__(self):
         self.steps = {}
+        self.spoke = False
 
     def add(self, step, seconds):
         if 0 < seconds < 60:
@@ -40,7 +41,10 @@ class Measure(FrameProcessor):
                     self.metrics.add(self.steps[item.processor], item.value)
         elif isinstance(frame, UserStoppedSpeakingFrame):
             self.asked = time.monotonic()
-        elif isinstance(frame, BotStartedSpeakingFrame) and self.asked:
+        elif isinstance(frame, BotStartedSpeakingFrame):
+            self.metrics.spoke = True
+            if not self.asked:
+                return await self.push_frame(frame, direction)
             # From deciding the caller has finished to the AI starting to speak. The wait before deciding is not in it.
             self.metrics.add("reply", time.monotonic() - self.asked)
             self.asked = None

@@ -102,6 +102,15 @@ try:
     check("call saved with no End button", state == "COMPLETED" and int(seconds) > 0 and processing == "done", f"state={state} seconds={seconds} transcript lines={lines}")
     recordings = run(*compose, "exec", "-T", "voice", "sh", "-c", "find /data/recordings -name '*.wav' -size +10k | wc -l")
     check("recording written", int(recordings) == 1)
+
+    run(*compose, "exec", "-T", "db-backup", "sh", "/scripts/backup.sh", "db")
+    restored = run(*compose, "exec", "-T", "db-backup", "sh", "-c", 'sh /scripts/restore.sh check "$(ls /backups/db-*.dump | tail -n 1)"')
+    check("database backup restores", "calls 1" in restored and "the backup restores" in restored, restored.replace("\n", ", "))
+    run(*compose, "exec", "-T", "redis-backup", "sh", "/scripts/backup.sh", "redis")
+    copies = run(*compose, "exec", "-T", "redis-backup", "sh", "-c", "ls /backups/redis-*.rdb | wc -l")
+    check("Redis backup written", int(copies) >= 1)
+    watched = run(*compose, "exec", "-T", "monitor", "node", "scripts/monitor.mjs", "--once")
+    check("monitoring reports everything healthy", "nothing is wrong" in watched, watched[-400:])
 finally:
     run(*compose, "down", "-v", check=False)
     desktop.unlink(missing_ok=True)

@@ -13,6 +13,11 @@ flowchart LR
   V --> A[Sarvam: speech, model, voice]
   T[TURN server] --- B
   T --- V
+  M[Monitor] -.-> W
+  M -.-> V
+  M -- alerts --> O[Email / chat]
+  K[Backups] -.-> P
+  K -.-> R
 ```
 
 ## A call
@@ -21,7 +26,7 @@ flowchart LR
 2. The website checks permission and the business's daily limits, records the call (`CREATED`) and passes it on.
 3. A voice service picks the least busy one, takes a line in Redis (business, total and per-service limits in one
    step) and connects the audio. The call is `RINGING`, then `ACTIVE`.
-4. It writes a small journal file every few seconds and publishes a copy to Redis.
+4. Every few seconds it writes a small journal file and the audio so far to disk, and publishes a copy to Redis.
 5. When the call ends it reports to the website, which in one transaction stores the call, the minutes and a job.
 6. The job books the appointment, asks for the summary and notes the lead. It is retried if it fails.
 7. The recording is uploaded to storage.
@@ -33,7 +38,8 @@ flowchart LR
 | Browser closes or vanishes | The voice service ends the call and reports it |
 | Website down | Reports are kept and sent again; jobs wait in the database |
 | Voice service restarts | Its unfinished calls are reported as failed, with the time used |
-| Voice service dies | Another one notices within about 15 seconds and reports them; recordings still on its disk wait for it |
+| Voice service dies | Another one notices within about 20 seconds and reports them; recordings still on its disk wait for it |
+| Speech provider refuses | A call in which the AI never spoke is saved as failed |
 | Redis restarts or is down | Running calls continue; no new calls until it is back; lines are rebuilt by the running calls |
 | Summary provider down | The job retries, then gives up; `jobs:retry` runs it again |
 | Storage down | Recordings stay on disk and are uploaded later; deletions are asked again |

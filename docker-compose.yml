@@ -25,6 +25,57 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # A copy of the database and of Redis every day, kept for BACKUP_KEEP_DAYS. They are on this server only:
+  # copy them somewhere else too. See docs/RECOVERY.md.
+  db-backup:
+    image: postgres:16-alpine
+    entrypoint: ['sh', '-c', 'while true; do sh /scripts/backup.sh db || echo "backup failed" >&2; sleep 86400; done']
+    init: true
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    secrets: [database_url]
+    volumes: ['./scripts:/scripts:ro', 'backups:/backups']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  redis-backup:
+    image: redis:8-alpine
+    entrypoint: ['sh', '-c', 'while true; do sh /scripts/backup.sh redis || echo "backup failed" >&2; sleep 3600; done']
+    init: true
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes: ['./scripts:/scripts:ro', 'backups:/backups']
+    depends_on:
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Looks at everything once a minute and says when something is wrong. See docs/RECOVERY.md.
+  monitor:
+    image: vaani-web
+    command: ['node', 'scripts/monitor.mjs']
+    environment:
+      APP_URL: http://app:3000
+      VOICE_URL: http://voice:8766
+      VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
+      BACKUP_DIR: /backups
+      EXPECTED_WORKERS: ${EXPECTED_WORKERS:-1}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-}
+    secrets: [voice_service_secret]
+    volumes: ['backups:/backups:ro']
+    healthcheck: { disable: true }
+    depends_on:
+      app: { condition: service_started }
+    restart: unless-stopped
+
   migrate:
     build: ./frontend
     image: vaani-web
@@ -94,3 +145,4 @@ volumes:
   db:
   redis:
   voice:
+  backups:

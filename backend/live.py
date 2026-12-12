@@ -111,6 +111,8 @@ async def report():
     while True:
         try:
             await asyncio.to_thread(lifecycle.journal.deliver)
+            # Audio left by calls that ended without closing their recording.
+            lifecycle.recover_recordings({c["sessionId"] for c in calls.values() if not c["done"]})
             if storage.enabled():
                 await asyncio.to_thread(upload_recordings)
             if time.monotonic() >= next_cleanup:
@@ -208,7 +210,10 @@ async def passed_on(url, path, **kwargs):
 @live.get("/metrics")
 async def read_metrics():
     totals, workers, lines = await asyncio.to_thread(lambda: (shared.totals(), shared.workers(), shared.lines_in_use()))
-    return PlainTextResponse(metrics.prometheus(totals, workers, lines))
+    text = metrics.prometheus(totals, workers, lines)
+    if storage.enabled():
+        text += f"vaani_storage_up {int(await asyncio.to_thread(storage.reachable))}\n"
+    return PlainTextResponse(text)
 
 
 @live.get("/ice")

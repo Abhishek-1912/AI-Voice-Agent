@@ -9,7 +9,7 @@ import { start } from './harness.mjs'
 let t, a, b
 before(
   async () => {
-    t = await start({ s3: true, RETENTION_DAYS: '30' })
+    t = await start({ s3: true, RETENTION_DAYS: '30', voiceEnv: { SIGNED_URL_SECONDS: '3', RETENTION_DAYS: '30' } })
     a = await t.business('alpha')
     b = await t.business('beta')
   },
@@ -47,10 +47,33 @@ describe('recordings in object storage', { timeout: 300_000 }, () => {
     assert.equal(mine.status, 302)
     assert.ok(mine.location.startsWith(t.storage.url))
     assert.match(mine.location, /Signature=/)
-    assert.match(mine.location, /Expires=/)
     assert.equal((await (await fetch(mine.location)).text()).slice(0, 4), 'RIFF')
     assert.equal((await t.request(`/api/recording/${call.id}`, { cookie: b.cookie })).status, 404)
     assert.equal((await t.request(`/api/recording/${call.id}`)).status, 307)
+  })
+
+  // The stand-in does not enforce expiry; backend/check_storage.py proves that against a real bucket.
+  test('a link is signed the current way and carries its expiry time', async () => {
+    const { location } = await t.request(`/api/recording/${call.id}`, { cookie: a.cookie })
+    const query = new URL(location).searchParams
+    assert.equal(query.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256')
+    assert.equal(query.get('X-Amz-Expires'), '3')
+  })
+
+  test('audio from a call whose voice service died is kept and uploaded when it comes back', async () => {
+    const browser = t.call(a, { hold: 16, mode: 'vanish' })
+    const { callId } = await browser.started
+    assert.equal(await browser.audio, true)
+    await new Promise((resolve) => setTimeout(resolve, 12_000))
+    await t.stopVoice('SIGKILL')
+    await t.startVoice()
+    const lost = await t.finished(callId)
+    // Recovery waits until nothing has been added to the audio for half a minute.
+    await t.waitFor(async () => (await stored(lost.session_id)) && !existsSync(t.recording(lost.session_id)), 'the recovered recording', 60_000)
+    const { location } = await t.request(`/api/recording/${lost.id}`, { cookie: a.cookie })
+    const audio = Buffer.from(await (await fetch(location)).arrayBuffer())
+    assert.ok((audio.length - 44) / 32_000 >= 4, `seconds kept: ${(audio.length - 44) / 32_000}`)
+    assert.equal((await t.request(`/api/recording/${lost.id}`, { cookie: b.cookie })).status, 404)
   })
 
   test('recordings made before storage was set up are moved to it', async () => {

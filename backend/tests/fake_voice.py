@@ -69,6 +69,8 @@ class Speaks(FrameProcessor):
         await super().process_frame(frame, direction)
         if not isinstance(frame, TTSSpeakFrame):
             return await self.push_frame(frame, direction)
+        if (lifecycle.DATA / "voice-down").exists():
+            return await self.push_error("the speech provider refused")  # as when its credit runs out
         with open(lifecycle.DATA / "spoken.log", "a", encoding="utf-8") as log:
             log.write(frame.text.replace("\n", " ") + "\n")
         await self.push_frame(MetricsFrame(data=[TTFBMetricsData(processor=self.name, value=0.25)]))

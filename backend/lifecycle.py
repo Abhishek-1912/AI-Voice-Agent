@@ -38,27 +38,52 @@ on_finish = []  # called with each call that ends
 
 
 def delete_old_recordings():
-    for pattern, folder in (("*.wav", RECORDINGS), ("uploaded/*.wav", RECORDINGS), ("*.json", journal.folder)):
+    patterns = (("*.wav", RECORDINGS), ("uploaded/*.wav", RECORDINGS), ("*.pcm", RECORDINGS), ("*.part", RECORDINGS), ("*.json", journal.folder))
+    for pattern, folder in patterns:
         for path in folder.glob(pattern):
             if time.time() - path.stat().st_mtime > KEEP_SECONDS:
                 path.unlink(missing_ok=True)
 
 
-def save_recording(session_id, audio, sample_rate, channels):
+def add_audio(session_id, audio, sample_rate, channels):
+    """Puts the next few seconds of a running call on disk, so a service that dies does not take them with it."""
     RECORDINGS.mkdir(mode=0o700, parents=True, exist_ok=True)
-    delete_old_recordings()
-    # Written under another name first, so a half-written recording is never uploaded or played.
-    partial = RECORDINGS / f"{session_id}.part"
-    with wave.open(str(partial), "wb") as file:
-        file.setnchannels(channels)
-        file.setsampwidth(2)
-        file.setframerate(sample_rate)
-        file.writeframes(audio)
-    partial.replace(RECORDINGS / f"{session_id}.wav")
+    # The name carries what is needed to turn the raw sound into a recording later.
+    with open(RECORDINGS / f"{session_id}.{sample_rate}.{channels}.pcm", "ab") as file:
+        file.write(audio)
+
+
+def close_recording(session_id):
+    """Makes the recording from what was written. Does nothing if there is nothing left to do."""
+    for raw in RECORDINGS.glob(f"{session_id}.*.pcm"):
+        _, sample_rate, channels, _ = raw.name.split(".")
+        # Written under another name first, so a half-written recording is never uploaded or played.
+        partial = RECORDINGS / f"{session_id}.part"
+        with wave.open(str(partial), "wb") as file, open(raw, "rb") as sound:
+            file.setnchannels(int(channels))
+            file.setsampwidth(2)
+            file.setframerate(int(sample_rate))
+            while block := sound.read(1 << 20):
+                file.writeframes(block)
+        partial.replace(RECORDINGS / f"{session_id}.wav")
+        raw.unlink()
+
+
+def recover_recordings(running=(), quiet_seconds=30):
+    """Finishes recordings whose call is no longer running here, for example after this service was killed.
+
+    A running call adds to its file every few seconds, so one that has been quiet this long has nobody writing it.
+    """
+    for raw in list(RECORDINGS.glob("*.pcm")):
+        session_id = raw.name.split(".")[0]
+        if session_id not in running and time.time() - raw.stat().st_mtime >= quiet_seconds:
+            close_recording(session_id)
+            event("recording.recovered", sessionId=session_id)
 
 
 def local_copies(session_id):
-    return [RECORDINGS / f"{session_id}.wav", RECORDINGS / "uploaded" / f"{session_id}.wav", RECORDINGS / f"{session_id}.part"]
+    named = [RECORDINGS / f"{session_id}.wav", RECORDINGS / "uploaded" / f"{session_id}.wav", RECORDINGS / f"{session_id}.part"]
+    return named + list(RECORDINGS.glob(f"{session_id}.*.pcm"))
 
 
 def connected_seconds(call):

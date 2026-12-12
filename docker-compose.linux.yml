@@ -9,6 +9,35 @@ services:
   # The voice service uses the server's network, so Redis is published to this machine only.
   redis:
     ports: ['127.0.0.1:6379:6379']
+  # The relay for callers whose network blocks a direct connection. Start it with:
+  #   PUBLIC_IP=... TURN_SECRET=... docker compose -f docker-compose.yml -f docker-compose.linux.yml --profile turn up -d
+  # It refuses to relay to private addresses, so nobody can use it to reach Redis or the database.
+  turn:
+    image: coturn/coturn:alpine
+    profiles: [turn]
+    network_mode: host
+    command:
+      - -n
+      - --realm=${TURN_REALM:-vaani}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --external-ip=${PUBLIC_IP:-}
+      - --listening-port=3478
+      - --min-port=49152
+      - --max-port=65535
+      - --no-multicast-peers
+      - --no-tls
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --log-file=stdout
+    restart: unless-stopped
+  monitor:
+    environment:
+      VOICE_URL: http://host.docker.internal:8766
+    extra_hosts: ['host.docker.internal:host-gateway']
   voice:
     network_mode: host
     environment:

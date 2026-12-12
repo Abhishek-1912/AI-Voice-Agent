@@ -44,7 +44,11 @@ export function setupDatabase(url) {
 async function waitFor(check, what, ms = 30_000) {
   const end = Date.now() + ms
   for (;;) {
-    const result = await check().catch(() => false)
+    // A check that never answers must not stop the time limit from being noticed.
+    let timer
+    const tooLong = new Promise((resolve) => (timer = setTimeout(resolve, Math.max(end - Date.now(), 1000), false)))
+    const result = await Promise.race([check().catch(() => false), tooLong])
+    clearTimeout(timer)
     if (result) return result
     if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`)
     await new Promise((resolve) => setTimeout(resolve, 200))
@@ -70,7 +74,7 @@ async function redisServer(dir) {
   }
   const stop = () => ended(child)
   await run()
-  return { url: `redis://127.0.0.1:${port}/0`, stop, start: run }
+  return { url: `redis://127.0.0.1:${port}/0`, dir, stop, start: run }
 }
 
 /** A real TURN server (coturn) on this machine. */
@@ -118,20 +122,24 @@ async function s3Server(log) {
   const child = spawn(PYTHON, ['-m', 'moto.server', '-H', '127.0.0.1', '-p', String(port)], { cwd: BACKEND, stdio: ['ignore', log, log] })
   await waitFor(async () => (await fetch(url)).status < 500, 'the storage stand-in')
   const bucket = `${url}/vaani-test`
-  const createBucket = async () => assert.ok((await fetch(bucket, { method: 'PUT' })).ok)
+  const ask = async (address, options) => {
+    const response = await fetch(address, { ...options, signal: AbortSignal.timeout(15_000) })
+    return { ok: response.ok, text: await response.text() } // an unread answer can upset Node when the server closes
+  }
+  const createBucket = async () => assert.ok((await ask(bucket, { method: 'PUT' })).ok)
   await createBucket()
   return {
     url,
     createBucket,
     env: { S3_BUCKET: 'vaani-test', S3_ENDPOINT: url, S3_REGION: 'us-east-1', S3_ACCESS_KEY_ID: 'test', S3_SECRET_ACCESS_KEY: 'test-only' },
-    keys: async () => [...(await (await fetch(`${bucket}?list-type=2`)).text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]),
+    keys: async () => [...(await ask(`${bucket}?list-type=2`)).text.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]),
     /** Uploads fail while the bucket is away. */
     removeBucket: async () => {
       // Deleting needs a signed request, so ask the same library the service uses.
       execFileSync(PYTHON, ['-c', `import boto3
 b = boto3.resource('s3', endpoint_url='${url}', region_name='us-east-1', aws_access_key_id='test', aws_secret_access_key='test-only').Bucket('vaani-test')
 b.objects.all().delete()
-b.delete()`])
+b.delete()`], { timeout: 30_000 })
     },
     stop: () => ended(child),
   }
@@ -145,7 +153,8 @@ export async function start(settings = {}) {
   const data = mkdtempSync(path.join(tmpdir(), 'vaani-test-'))
   const log = openSync(path.join(data, 'servers.log'), 'a')
   const redis = await redisServer(path.join(data, 'redis'))
-  const { voiceEnv = {}, s3 = false, turn, ...appSettings } = settings
+  const { voiceEnv = {}, s3 = false, turn, real = false, ...appSettings } = settings
+  // real: the actual voice service with the speech provider in backend/.env, for load tests.
   // turn: the secret the relay expects. The voice service is told `turn.secret`.
   const relay = turn ? await turnServer(log, turn.serverSecret ?? turn.secret) : null
   if (relay) Object.assign(voiceEnv, { TURN_URLS: relay.url, TURN_SECRET: turn.secret })
@@ -178,7 +187,7 @@ export async function start(settings = {}) {
   }
   const launchVoice = async (name = 'a', extra = {}) => {
     mkdirSync(folder(name), { recursive: true })
-    voices[name] = spawn(PYTHON, ['tests/fake_voice.py'], {
+    voices[name] = spawn(PYTHON, [real ? 'live.py' : 'tests/fake_voice.py'], {
       cwd: BACKEND,
       stdio: ['ignore', log, log],
       env: {
@@ -186,12 +195,11 @@ export async function start(settings = {}) {
         VOICE_PORT: String(ports[name]),
         APP_URL: 'http://127.0.0.1:3100',
         VOICE_SERVICE_SECRET: SECRET,
-        SARVAM_API_KEY: 'test-only',
+        ...(!real && { SARVAM_API_KEY: 'test-only', CONNECT_SECONDS: '4' }),
         VOICE_DATA: folder(name),
         REDIS_URL: redis.url,
         WORKER_ID: name,
         RETRY_SECONDS: '1',
-        CONNECT_SECONDS: '4',
         BEAT_SECONDS: '0.3',
         WORKER_SECONDS: '2',
         LEASE_SECONDS: '4',
@@ -236,6 +244,7 @@ export async function start(settings = {}) {
         ...headers,
       },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(90_000),
     })
     const text = await response.text()
     let json
@@ -322,10 +331,10 @@ export async function start(settings = {}) {
   }
 
   /** Runs the scripted browser. Resolves when it has left. */
-  function call(who, { mode = 'close', hold = 4, leadId, relay = false } = {}) {
+  function call(who, { mode = 'close', hold = 4, leadId, relay = false, speak } = {}) {
     const child = spawn(
       PYTHON,
-      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, relay, body: { callerId: who.callerId, leadId } })],
+      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, relay, speak, body: { callerId: who.callerId, leadId } })],
       { cwd: BACKEND, stdio: ['ignore', 'pipe', log] },
     )
     const output = []
@@ -388,6 +397,7 @@ export async function start(settings = {}) {
     data,
     databaseUrl: database.url,
     secret: SECRET,
+    pids: () => ({ website: app.pid, voice: voices.a.pid }),
     rows,
     one,
     request,

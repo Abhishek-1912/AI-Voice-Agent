@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from config import number, read_env
 
@@ -47,7 +47,7 @@ def _client(endpoint):
         aws_access_key_id=read_env("S3_ACCESS_KEY_ID"),
         aws_secret_access_key=read_env("S3_SECRET_ACCESS_KEY"),
         config=Config(
-            signature_version="s3v4" if not endpoint else "s3",
+            signature_version="s3v4",  # the only kind some services, such as Cloudflare R2, accept
             s3={"addressing_style": "path"} if endpoint else {},
             connect_timeout=5, read_timeout=60, retries={"max_attempts": 2},
         ),
@@ -56,6 +56,15 @@ def _client(endpoint):
 
 def client():
     return _client(read_env("S3_ENDPOINT"))
+
+
+def reachable():
+    """Can the bucket be reached with these keys? For monitoring."""
+    try:
+        client().head_bucket(Bucket=bucket())
+        return True
+    except (BotoCoreError, ClientError):
+        return False
 
 
 def key(session_id):
