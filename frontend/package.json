@@ -12,7 +12,8 @@
     "db:setup": "node --env-file-if-exists=.env.local db/migrate.mjs up",
     "db:status": "node --env-file-if-exists=.env.local db/migrate.mjs status",
     "db:rollback": "node --env-file-if-exists=.env.local db/migrate.mjs down",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "email:test": "node --env-file-if-exists=.env.local scripts/send-test-email.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

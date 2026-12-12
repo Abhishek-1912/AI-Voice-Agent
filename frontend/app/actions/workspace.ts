@@ -58,6 +58,7 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
     await db
       .update(workspaces)
       .set({
+        name: text(form, 'name', 120, true),
         address: text(form, 'address', 300),
         fees: text(form, 'fees', 600),
         info: text(form, 'info', 1500),
@@ -69,7 +70,8 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
   }
-  revalidatePath('/app/business')
+  // The name is also shown in the sidebar.
+  revalidatePath('/app', 'layout')
   revalidatePath('/app/appointments')
   return { ok: true, message: 'Saved. The next call will use this.' }
 }

@@ -49,7 +49,7 @@ async function waitFor(check, what, ms = 30_000) {
   }
 }
 
-export async function start() {
+export async function start(settings = {}) {
   const database = await createDatabase()
   setupDatabase(database.url)
   const db = new pg.Client({ connectionString: database.url })
@@ -66,6 +66,7 @@ export async function start() {
     MAIL_OUTBOX: path.join(data, 'mail'),
     RESEND_API_KEY: '',
     OWNER_USER_ID: 'nobody',
+    ...settings,
   }
   let app, voice
 

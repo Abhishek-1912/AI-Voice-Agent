@@ -33,12 +33,16 @@ async def main():
     pc = RTCPeerConnection()
     pc.addTrack(AudioStreamTrack())
 
+    frames = 0
+
     @pc.on("track")
     def heard(track):
         async def drain():
+            nonlocal frames
             while True:
                 try:
                     await track.recv()
+                    frames += 1
                 except Exception:
                     return
 
@@ -61,6 +65,7 @@ async def main():
         await asyncio.sleep(0.1)
     print(json.dumps({"connected": pc.connectionState == "connected"}), flush=True)
     await asyncio.sleep(args["hold"])
+    print(json.dumps({"framesHeard": frames}), flush=True)
     if args["mode"] == "vanish":
         os._exit(0)
     if args["mode"] == "end":
