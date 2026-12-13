@@ -84,6 +84,9 @@ def only_our_app(x_voice_secret: str = Header(default="")):
         raise HTTPException(403, "Not allowed")
 
 
+uploading = set()  # session ids whose file is on its way to storage
+
+
 def upload_recordings():
     """Moves finished recordings, earlier ones included, to storage. What fails stays and is tried again."""
     for path in sorted(lifecycle.RECORDINGS.glob("*.wav")):
@@ -91,6 +94,8 @@ def upload_recordings():
         call = calls.get(session_id)
         if not re.match(SESSION_ID, session_id) or (call and not call["done"]):
             continue
+        # Marked before asking whether it was deleted; a delete marks before asking this. One of them sees the other.
+        uploading.add(session_id)
         try:
             if shared.is_deleted(session_id):
                 path.unlink(missing_ok=True)
@@ -104,6 +109,8 @@ def upload_recordings():
         except Exception as error:
             event("recording.upload_failed", "WARNING", error=type(error).__name__)
             return
+        finally:
+            uploading.discard(session_id)
 
 
 async def report():
@@ -371,6 +378,9 @@ async def delete_recording(session_id: str, x_voice_hop: str = Header(default=""
     if call and not call["done"]:
         raise HTTPException(409, "The call is still running")
     await asyncio.to_thread(shared.mark_deleted, session_id)
+    if session_id in uploading:
+        # Saying "deleted" now would leave the copy that is about to arrive. The website asks again.
+        raise HTTPException(503, "The recording is still being saved")
     for path in lifecycle.local_copies(session_id):
         path.unlink(missing_ok=True)
     lifecycle.journal.delete(session_id)  # an unsent report holds the words spoken

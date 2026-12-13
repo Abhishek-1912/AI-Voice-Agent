@@ -211,3 +211,29 @@ test('owners and admins can rename the business; members cannot, even with a for
   assert.equal(other.name, 'Biz beta')
   await t.submit(form, a, { name: 'Biz alpha' })
 })
+
+describe('invitation emails are limited', { timeout: 100_000 }, () => {
+  let c
+  before(async () => (c = await t.business('gamma')))
+
+  test('one address gets three a day, however the invitation is repeated', async () => {
+    for (let i = 0; i < 3; i++) assert.ok((await invite(c, 'target@example.test', 'member')).path, `invitation ${i + 1}`)
+    assert.equal((await invite(c, 'target@example.test', 'member')).path, undefined)
+    await t.submit(await formWith('/app/team', c, 'target@example.test', 'Cancel'), c) // cancelling does not reset it
+    assert.equal((await invite(c, 'target@example.test', 'member')).path, undefined)
+  })
+
+  test('one business sends twenty a day', async () => {
+    await t.rows(`insert into invitation_sends (workspace_id, sender_id, recipient_hash) select $1, 'x', 'h' || n from generate_series(1, 17) n`, [c.id])
+    assert.equal((await invite(c, 'one-more@example.test', 'member')).path, undefined)
+  })
+
+  test('a web address in the business name is left out of the email', async () => {
+    const d = await t.business('delta')
+    await t.rows(`update workspaces set name = 'A.K. Dental - win at http://bad.example/x or claim.example.com' where id = $1`, [d.id])
+    await invite(d, 'friend@example.test', 'member')
+    const sent = await t.mailFor('friend@example.test', 'You are invited')
+    assert.match(JSON.stringify(sent), /A\.K\. Dental/)
+    assert.doesNotMatch(JSON.stringify(sent), /bad\.example|claim\.example/)
+  })
+})

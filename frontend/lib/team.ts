@@ -9,6 +9,10 @@ import { can, mayManage, roles, type Role } from '@/lib/permissions'
 const DAYS_VALID = 7
 const MAX_OPEN = 20
 const NOT_ALLOWED = 'You are not allowed to do that.'
+// Invitation emails in 24 hours, so nobody can use them to flood a person or to send spam in our name.
+const DAILY_PER_BUSINESS = 20
+const DAILY_PER_SENDER = 20
+const DAILY_PER_ADDRESS = 3
 
 export type Actor = { id: number; userId: string; role: Role; name: string }
 type Result = { ok: true; message?: string } | { ok: false; error: string }
@@ -34,11 +38,39 @@ export function listInvitations(workspaceId: number) {
     .orderBy(asc(invitations.createdAt))
 }
 
+/** Counts one invitation email, if the limits allow it. Counted before sending, so parallel requests cannot pass. */
+async function mayEmail(actor: Actor, email: string) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(7302)`)
+    await tx.execute(sql`delete from invitation_sends where sent_at < now() - interval '24 hours'`)
+    const recipient = hash(email)
+    const {
+      rows: [sent],
+    } = await tx.execute<{ business: number; sender: number; address: number }>(sql`
+      select count(*) filter (where workspace_id = ${actor.id})::int as business,
+        count(*) filter (where sender_id = ${actor.userId})::int as sender,
+        count(*) filter (where recipient_hash = ${recipient})::int as address
+      from invitation_sends`)
+    if (sent.business >= DAILY_PER_BUSINESS || sent.sender >= DAILY_PER_SENDER || sent.address >= DAILY_PER_ADDRESS) return false
+    await tx.execute(sql`insert into invitation_sends (workspace_id, sender_id, recipient_hash) values (${actor.id}, ${actor.userId}, ${recipient})`)
+    return true
+  })
+}
+
+/** The name goes into an email from us, so it must not carry anyone's link. */
+const withoutLinks = (name: string) =>
+  name
+    .replace(/\S*(:\/\/|www\.)\S*|\S+\.[a-z]{2,}(\/\S*)?/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim() || 'a business'
+
 export async function invite(actor: Actor, address: string, role: string): Promise<Result> {
   if (!isRole(role) || !can(actor.role, 'team.manage') || !mayManage(actor.role, role)) return { ok: false, error: NOT_ALLOWED }
   const email = address.trim().toLowerCase()
   if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Enter a valid email address.' }
   if ((await listMembers(actor.id)).some((m) => m.email.toLowerCase() === email)) return { ok: false, error: 'This person is already in your team.' }
+
+  if (!(await mayEmail(actor, email))) return { ok: false, error: 'Too many invitations were sent today. Try again tomorrow.' }
 
   const token = randomBytes(32).toString('base64url')
   const tooMany = await db.transaction(async (tx) => {
@@ -61,7 +93,7 @@ export async function invite(actor: Actor, address: string, role: string): Promi
   const sent = await sendMail({
       to: email,
       subject: 'You are invited to a team on Vaani',
-      text: `You are invited to join "${actor.name}" as ${role}. Open this link within ${DAYS_VALID} days:\n\n${process.env.BETTER_AUTH_URL}/invite/${token}\n\nIf you did not expect this, ignore this email.`,
+      text: `You are invited to join "${withoutLinks(actor.name)}" as ${role}. Open this link within ${DAYS_VALID} days:\n\n${process.env.BETTER_AUTH_URL}/invite/${token}\n\nIf you did not expect this, ignore this email.`,
     }).catch(() => false)
   if (!sent) {
     await db.delete(invitations).where(eq(invitations.tokenHash, hash(token)))

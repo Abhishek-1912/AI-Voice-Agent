@@ -77,6 +77,12 @@ async function redisServer(dir) {
   return { url: `redis://127.0.0.1:${port}/0`, dir, stop, start: run }
 }
 
+/** What docker-compose.linux.yml lets the relay do and reach, with this machine as the server. */
+const relayLimits = () =>
+  [...readFileSync(path.join(BACKEND, '../docker-compose.linux.yml'), 'utf8').matchAll(/^\s+- (--(?:no-tcp-relay|user-quota|total-quota|max-bps|bps-capacity|denied-peer-ip|allowed-peer-ip)\S*)$/gm)].map(
+    (found) => found[1].replace('${PUBLIC_IP:-}', '127.0.0.1'),
+  )
+
 /** A real TURN server (coturn) on this machine. */
 async function turnServer(log, secret) {
   const port = await freePort()
@@ -86,7 +92,7 @@ async function turnServer(log, secret) {
     ['-n', '--listening-ip', '127.0.0.1', '--relay-ip', '127.0.0.1', '--listening-port', String(port), '--use-auth-secret', `--static-auth-secret=${secret}`,
       '--realm', 'vaani',
       // Older coturn (GitHub's) will not allow loopback peers without a password on its admin console.
-      '--allow-loopback-peers', `--cli-password=${randomUUID()}`, '--no-tls', '--no-multicast-peers', '--log-file', 'stdout', '--simple-log'],
+      '--allow-loopback-peers', `--cli-password=${randomUUID()}`, '--no-tls', '--no-multicast-peers', '--log-file', 'stdout', '--simple-log', ...relayLimits()],
     { stdio: ['ignore', 'pipe', 'pipe'] },
   )
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (said = (said + chunk).slice(-4000)))

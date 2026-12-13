@@ -1,7 +1,9 @@
 // The relay for callers who cannot reach the voice service directly: who gets its passwords, and a call through it.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
 import { after, before, describe, test } from 'node:test'
+import { promisify } from 'node:util'
 import { start } from './harness.mjs'
 
 const secret = randomBytes(24).toString('hex')
@@ -40,6 +42,16 @@ describe('through a TURN server', { timeout: 200_000 }, () => {
     const answer = await ice(t)
     assert.notEqual(answer.status, 200)
     assert.doesNotMatch(answer.text, /turn:/)
+  })
+
+  test('the relay passes traffic to our own server and nowhere else', async () => {
+    const server = (await ice(t, a)).json.iceServers.find((s) => String(s.urls).includes('turn:'))
+    const port = String(server.urls).match(/:(\d+)(\?|$)/)[1]
+    const backend = new URL('../../../backend/', import.meta.url).pathname.replaceAll('%20', ' ')
+    const asked = ['127.0.0.1', '8.8.8.8', '93.184.216.34', '10.0.0.5', '169.254.169.254']
+    // Not the blocking kind: this process has to keep reading what the relay writes.
+    const { stdout } = await promisify(execFile)(`${backend}.venv/bin/python`, ['tests/turn_peers.py', port, server.username, server.credential, ...asked], { cwd: backend, timeout: 30_000 })
+    assert.deepEqual(stdout.trim().split('\n'), ['allowed', 'refused', 'refused', 'refused', 'refused'])
   })
 
   test('a call with only relayed paths connects and carries sound', async () => {

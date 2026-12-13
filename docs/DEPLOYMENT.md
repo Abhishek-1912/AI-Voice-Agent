@@ -59,6 +59,12 @@ not across real networks.
 4. Check the relay by itself: set `ICE_RELAY_ONLY=1`, make a call, then remove it.
 
 The browser is given a username and password that expire after an hour (`TURN_TTL_SECONDS`), only when signed in.
+The relay in the Docker files passes traffic **only to the server's own public address** (`PUBLIC_IP`), takes no
+TCP relay requests and has limits on connections and speed. So the voice service must be reachable at that address;
+for voice services on other machines add one `--allowed-peer-ip` for each. A signed-in user can still reach other
+services on that public address, so keep the firewall closed to everything not meant to be public. These settings
+are tested with coturn on one computer, not on a public server. If you run coturn by hand, add the same settings.
+
 A paid TURN service with a fixed username and password works with `TURN_USERNAME` and `TURN_PASSWORD`.
 The voice service uses only the first TURN address.
 
@@ -199,6 +205,7 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `007_invitation_sends` | the count of invitation emails sent today |
 | `006_plans` | which plan each business is on |
 | `005_voice_infrastructure` | the job list, call event record and measurements |
 | `004_deletion` | the deletion records and retained minute records; refused while a deletion is unfinished |
