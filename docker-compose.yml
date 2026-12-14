@@ -123,6 +123,7 @@ services:
       MAX_CALL_SECONDS: ${MAX_CALL_SECONDS:-600}
       ORG_DAILY_CALLS: ${ORG_DAILY_CALLS:-100}
       ORG_MAX_CONNECTING: ${ORG_MAX_CONNECTING:-2}
+      ORG_DAILY_TEST_MESSAGES: ${ORG_DAILY_TEST_MESSAGES:-200}
     secrets: [database_url, better_auth_secret, voice_service_secret]
     ports: ['127.0.0.1:${APP_PORT:-3000}:3000']
     depends_on:

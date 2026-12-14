@@ -1,6 +1,6 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
-import type { AgentConfig } from '@/lib/agents/config'
+import { collectOf, type AgentConfig } from '@/lib/agents/config'
 import { db } from '@/lib/db'
 import { agentVersions, aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { JobError, type Job } from '@/lib/jobs'
@@ -44,11 +44,7 @@ async function settingsOf(call: Call) {
 
 /** The details to pick out of this call: those of its version, else the caller's current ones. */
 async function detailsOf(call: Call, config?: AgentConfig) {
-  if (config) {
-    const labels = config.fields.map((f) => f.label)
-    // A comma inside a question must not make it two.
-    return labels.join(labels.some((l) => l.includes(',')) ? '; ' : ', ')
-  }
+  if (config) return collectOf(config)
   const [caller] = call.aiCallerId ? await db.select({ collect: aiCallers.collect }).from(aiCallers).where(eq(aiCallers.id, call.aiCallerId)) : []
   return caller?.collect ?? ''
 }

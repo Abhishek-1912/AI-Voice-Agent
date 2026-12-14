@@ -24,32 +24,32 @@ export type Started = { ok: true; callId: number; sdp: string; type: string } | 
 
 const refused = (status: number, error: string): Started => ({ ok: false, status, error })
 
-/** Starts a call with one AI employee, for any channel: picks its settings, the business's facts and the limits. */
-export async function startAgentCall(input: StartCall): Promise<Started> {
-  const { workspaceId, agentId, use, leadId } = input
+type Found = { agent: typeof aiCallers.$inferSelect; version: typeof agentVersions.$inferSelect | null }
+
+/** One AI employee of this business with its live version. */
+export async function agentFor(workspaceId: number, agentId: number): Promise<Found | undefined> {
   const [found] = await db
     .select({ agent: aiCallers, version: agentVersions })
     .from(aiCallers)
     .leftJoin(agentVersions, eq(agentVersions.id, aiCallers.publishedVersionId))
     .where(and(eq(aiCallers.id, agentId), eq(aiCallers.workspaceId, workspaceId)))
-  if (!found) return refused(404, 'AI employee not found')
-  const { agent, version } = found
+  return found
+}
 
-  let lead: typeof leads.$inferSelect | undefined
-  if (leadId !== undefined) {
-    ;[lead] = await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.workspaceId, workspaceId)))
-    if (!lead) return refused(404, 'Lead not found')
-    if (lead.consent !== 'Verified' || lead.stage === 'Do Not Contact') return refused(403, 'This lead cannot be called')
-  }
-
-  if (agent.status === 'archived') return refused(409, 'This AI employee is archived.')
+/** The settings a call or a test runs with, or why this person cannot have them. */
+export async function settingsFor({ agent, version }: Found, role: string, use: 'published' | 'draft') {
+  const no = (status: number, error: string) => ({ ok: false as const, status, error })
+  if (agent.status === 'archived') return no(409, 'This AI employee is archived.')
   if (use === 'draft') {
-    if (!can(input.role, 'callers.edit')) return refused(403, 'Only an owner or admin can try a draft.')
-    if (lead) return refused(409, 'A draft cannot call a lead. Publish it first.')
-  } else if (!version) return refused(409, 'Publish this AI employee before using it.')
-  else if (lead && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
-  const config = use === 'draft' ? await withKnowledge(pool, workspaceId, agent.draft) : version!.config
+    if (!can(role, 'callers.edit')) return no(403, 'Only an owner or admin can try a draft.')
+    return { ok: true as const, config: await withKnowledge(pool, agent.workspaceId, agent.draft) }
+  }
+  if (!version) return no(409, 'Publish this AI employee before using it.')
+  return { ok: true as const, config: version.config }
+}
 
+/** What the voice service is told about the business and its diary. */
+export async function factsOf(workspaceId: number) {
   const [business] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
   const booked = await db
     .select({ startsAt: appointments.startsAt })
@@ -63,6 +63,31 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
     )
     .orderBy(appointments.startsAt)
     .limit(500)
+  const { name, address, fees, info, opens, closes, closedDays } = business
+  return { business, facts: { name, address, fees, info, opens, closes, closedDays }, booked: booked.map((a) => a.startsAt.toISOString()) }
+}
+
+/** Starts a call with one AI employee, for any channel: picks its settings, the business's facts and the limits. */
+export async function startAgentCall(input: StartCall): Promise<Started> {
+  const { workspaceId, agentId, use, leadId } = input
+  const found = await agentFor(workspaceId, agentId)
+  if (!found) return refused(404, 'AI employee not found')
+  const { agent, version } = found
+
+  let lead: typeof leads.$inferSelect | undefined
+  if (leadId !== undefined) {
+    ;[lead] = await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.workspaceId, workspaceId)))
+    if (!lead) return refused(404, 'Lead not found')
+    if (lead.consent !== 'Verified' || lead.stage === 'Do Not Contact') return refused(403, 'This lead cannot be called')
+  }
+
+  if (use === 'draft' && lead && can(input.role, 'callers.edit')) return refused(409, 'A draft cannot call a lead. Publish it first.')
+  const chosen = await settingsFor(found, input.role, use)
+  if (!chosen.ok) return refused(chosen.status, chosen.error)
+  const { config } = chosen
+  if (lead && use === 'published' && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
+
+  const { business, facts, booked } = await factsOf(workspaceId)
 
   const created = await createCall(
     business,
@@ -85,7 +110,6 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   if (!created.ok) return refused(429, created.error)
   const { call, limits } = created
 
-  const { name, address, fees, info, opens, closes, closedDays } = business
   const response = await voice('/live/offer', {
     method: 'POST',
     body: {
@@ -97,8 +121,8 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
       maxConcurrent: limits.orgConcurrent,
       maxSeconds: call.maxSeconds,
       agent: config,
-      business: { name, address, fees, info, opens, closes, closedDays },
-      context: { leadName: lead?.name ?? '', leadInterest: lead?.interest ?? '', booked: booked.map((a) => a.startsAt.toISOString()) },
+      business: facts,
+      context: { leadName: lead?.name ?? '', leadInterest: lead?.interest ?? '', booked },
     },
   }).catch(() => null)
 

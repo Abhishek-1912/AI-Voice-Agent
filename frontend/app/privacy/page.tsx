@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Privacy notice — UpliftCalls' }
 const sections = (days: number) => [
   {
     heading: 'What we collect',
-    body: 'When you ask for a demo: your name, email, business name, phone number and expected calls. When you have an account: your name, email and business details. When the service is used: the contacts a business adds or sends in, appointments, the notes and answers a business writes for its AI employees, and for each call a recording, transcript, summary, the details taken from it and any request to be called back.',
+    body: 'When you ask for a demo: your name, email, business name, phone number and expected calls. When you have an account: your name, email and business details. When the service is used: the contacts a business adds or sends in, appointments, the notes and answers a business writes for its AI employees, and for each call a recording, transcript, summary, the details taken from it and any request to be called back. Test cases a business writes for its AI employees are saved with their last answers; what is typed in a typing test is not saved.',
   },
   {
     heading: 'Why we use it',
@@ -16,7 +16,7 @@ const sections = (days: number) => [
   },
   {
     heading: 'Who else handles it',
-    body: 'Speech and text from a call are sent to Sarvam AI to understand it and answer. Account emails are sent through an email provider. The website uses Vercel Analytics to count page visits. Hosting, phone and payment providers will be listed here before they are used.',
+    body: 'Speech and text from a call, and text typed in a test, are sent to Sarvam AI to understand it and answer. Account emails are sent through an email provider. The website uses Vercel Analytics to count page visits. Hosting, phone and payment providers will be listed here before they are used.',
   },
   {
     heading: 'How long we keep it',

@@ -107,8 +107,7 @@ class Guard(FrameProcessor):
         last = messages[-1] if messages else None
         if notes and isinstance(last, dict) and last.get("role") == "user" and isinstance(last.get("content"), str):
             # A copy for this one reply, so the notes never enter the saved conversation.
-            note = {**last, "content": f'{last["content"]}\n\n[System note, not said by the caller: {" ".join(notes)}]'}
-            frame = LLMContextFrame(LLMContext(messages[:-1] + [note]))
+            frame = LLMContextFrame(LLMContext(messages[:-1] + [turn.with_notes(last, notes)]))
         await self.push_frame(frame, FrameDirection.DOWNSTREAM)
 
 
