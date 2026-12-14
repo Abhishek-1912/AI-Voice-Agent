@@ -82,12 +82,20 @@ class Speaks(FrameProcessor):
 def summarize(request, complete):
     with open(lifecycle.DATA / "summaries.log", "a", encoding="utf-8") as log:
         log.write("summary\n")
+    with open(lifecycle.DATA / "collect.log", "a", encoding="utf-8") as log:
+        log.write(str(request.get("collect", "")) + "\n")
     if (lifecycle.DATA / "summary-fails").exists():
         raise RuntimeError("provider down")
     return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": [{"label": "Name", "value": "Ravi"}]}
 
 
-pipeline.build_services = lambda language, instructions: (Hears(), Thinks(), Speaks(), None)
+def services(language, prompt):
+    with open(lifecycle.DATA / "prompts.log", "a", encoding="utf-8") as log:
+        log.write(prompt.replace("\n", " ") + "\n")
+    return Hears(), Thinks(), Speaks(), None
+
+
+pipeline.build_services = services
 rules.summarize = summarize
 rules.asked_time = lambda history, now, complete: (now + timedelta(days=1)).replace(hour=17, minute=0, second=0, microsecond=0)
 

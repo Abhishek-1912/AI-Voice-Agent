@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
+
+import type { AgentConfig } from '../agents/config.ts'
 
 export type ExtractedField = { label: string; value: string; confidence?: number }
 export type TranscriptLine = { speaker: 'AI' | 'Caller'; text: string; t: string }
@@ -59,6 +61,14 @@ export const aiCallers = pgTable('ai_callers', {
   greeting: text('greeting').notNull(),
   instructions: text('instructions').notNull(),
   collect: text('collect').notNull().default(''),
+  role: text('role').notNull().default(''),
+  description: text('description').notNull().default(''),
+  status: text('status').notNull().default('draft'),
+  draft: jsonb('draft').$type<AgentConfig>().notNull().default(sql`'{}'::jsonb`),
+  draftRevision: integer('draft_revision').notNull().default(1),
+  publishedVersionId: integer('published_version_id'),
+  createdBy: text('created_by'),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -112,6 +122,21 @@ export const calls = pgTable('calls', {
   startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
   // How long speech recognition, the model and the voice took. See backend/metrics.py.
   metrics: jsonb('metrics').notNull().default({}),
+  agentVersionId: integer('agent_version_id'),
+  channel: text('channel').notNull().default('browser'),
+  isTest: boolean('is_test').notNull().default(false),
+})
+
+export const agentVersions = pgTable('agent_versions', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  agentId: integer('agent_id').notNull(),
+  number: integer('number').notNull(),
+  config: jsonb('config').$type<AgentConfig>().notNull(),
+  draftRevision: integer('draft_revision').notNull(),
+  note: text('note').notNull().default(''),
+  createdBy: text('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
 export const demoRequests = pgTable('demo_requests', {

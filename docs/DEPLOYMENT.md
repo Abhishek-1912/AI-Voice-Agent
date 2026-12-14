@@ -217,6 +217,7 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `009_agents` | drafts, published versions and statuses of AI callers; what was live stays as each caller's settings |
 | `008_hardening` | old enquiry links still being accepted, and the retry counts of waiting deletions |
 | `007_invitation_sends` | the count of invitation emails sent today |
 | `006_plans` | which plan each business is on |

@@ -57,7 +57,7 @@ describe('call lifecycle', { timeout: 300_000 }, () => {
       ['Telugu', 'AI అసిస్టెంట్', 'ఈ కాల్ రికార్డ్ అవుతుంది.'],
       ['Hindi', 'AI असिस्टेंट', 'यह कॉल रिकॉर्ड की जा रही है।'],
     ]) {
-      await t.db.query(`update ai_callers set language = $1, greeting = 'x' where id = $2`, [language, b.callerId])
+      await t.publish(b, { language, greeting: 'x' })
       await talk(b, { mode: 'close', hold: 2 })
       const opening = t.spoken().findLast((line) => line.includes(ai))
       assert.ok(opening?.includes(recorded) && opening.endsWith(' x'), t.spoken().join(' | '))

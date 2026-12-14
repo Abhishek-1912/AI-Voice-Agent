@@ -2,8 +2,10 @@
 
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
+import { configFromCaller } from '@/lib/agents/config'
+import { createAgent, publish, saveAndPublish } from '@/lib/agents/lifecycle'
+import { db, pool } from '@/lib/db'
+import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
 import { callerLanguages } from '@/lib/templates'
@@ -210,16 +212,16 @@ export async function saveAiCaller(_prev: FormState, form: FormData): Promise<Fo
       instructions: text(form, 'instructions', 4000, true),
       collect: text(form, 'collect', 500),
     }
+    const actor = { workspaceId: workspace.id, userId: workspace.userId, role: workspace.role }
+    const settings = configFromCaller(values)
+    // This form has no separate draft, so saving also publishes. Settings it does not show are kept.
+    const { name, language, greeting, instructions, fields } = settings
+    let saved
     if (id === 0) {
-      await db.insert(aiCallers).values({ ...values, workspaceId: workspace.id })
-    } else {
-      const saved = await db
-        .update(aiCallers)
-        .set({ ...values, updatedAt: sql`now()` })
-        .where(and(eq(aiCallers.id, id), eq(aiCallers.workspaceId, workspace.id)))
-        .returning({ id: aiCallers.id })
-      if (saved.length === 0) throw new Error('AI caller not found')
-    }
+      const created = await createAgent(pool, actor, settings)
+      saved = created.ok ? await publish(pool, actor, created.id, 1, '') : created
+    } else saved = await saveAndPublish(pool, actor, id, { name, language, greeting, instructions, fields })
+    if (!saved.ok) return { ok: false, error: saved.error }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
   }

@@ -1,0 +1,60 @@
+// The settings of an AI caller: what is accepted, and what the old form's columns turn into.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { configFromCaller, parseConfig } from '../../lib/agents/config.ts'
+
+const sample = () => JSON.parse(readFileSync(new URL('../fixtures/agent-config.json', import.meta.url), 'utf8'))
+const errorsOf = (change) => {
+  const value = sample()
+  change(value)
+  const result = parseConfig(value)
+  assert.equal(result.ok, false)
+  return result.errors
+}
+
+test('the sample settings are accepted unchanged', () => {
+  const result = parseConfig(sample())
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.config, { ...sample(), knowledgeIds: [] })
+})
+
+test('what is outside the limits is refused, naming the field', () => {
+  assert.ok(errorsOf((c) => (c.language = 'Klingon')).language)
+  assert.ok(errorsOf((c) => (c.instructions = 'x'.repeat(4001))).instructions)
+  assert.ok(errorsOf((c) => (c.name = '  ')).name)
+  assert.ok(errorsOf((c) => (c.greeting = 'x'.repeat(401))).greeting)
+  assert.ok(errorsOf((c) => (c.voice.pace = 2)).voice)
+  assert.ok(errorsOf((c) => (c.fields = Array.from({ length: 13 }, (_, i) => ({ key: `f${i}`, label: 'x', ask: '', required: false })))).fields)
+  assert.ok(errorsOf((c) => (c.fields = [c.fields[0], c.fields[0]])).fields)
+  assert.ok(errorsOf((c) => (c.rules.never = Array(21).fill('no'))).rules)
+  assert.ok(errorsOf((c) => (c.knowledge = [{ title: 'a', content: 'x'.repeat(4000) }, { title: 'b', content: 'x'.repeat(4000) }])).knowledge)
+  assert.ok(errorsOf((c) => (c.maxCallSeconds = 601)).maxCallSeconds)
+  assert.ok(errorsOf((c) => delete c.capabilities).capabilities)
+})
+
+test('anything that is not settings is refused without crashing', () => {
+  for (const value of [null, 'x', 5, [], {}, { schema: 2 }]) assert.equal(parseConfig(value).ok, false, JSON.stringify(value))
+})
+
+test('the old columns become settings that change nothing about a call', () => {
+  const config = configFromCaller({ name: 'Front desk', language: 'English', greeting: 'Hello.', instructions: 'Be polite', collect: 'Name, reason for calling' })
+  assert.equal(parseConfig(config).ok, true)
+  assert.deepEqual(config.fields.map((f) => f.label), ['Name', 'reason for calling'])
+  assert.deepEqual([config.personality, config.rules, config.knowledge], [{ tone: '', formality: '', notes: '' }, { always: [], never: [] }, []])
+  assert.deepEqual([config.capabilities, config.maxCallSeconds, config.voice], [{ booking: true, qualification: false }, 600, { provider: '', voice: '', pace: 1 }])
+})
+
+test('a long list of details keeps every one of them', () => {
+  const collect = Array.from({ length: 15 }, (_, i) => `d${i}`).join(',')
+  const config = configFromCaller({ name: 'a', language: 'Hindi', greeting: 'g', instructions: 'i', collect })
+  assert.equal(parseConfig(config).ok, true)
+  assert.equal(config.fields.length, 12)
+  assert.equal(config.fields.map((f) => f.label).join(','), collect)
+})
+
+test('the longest list of details the old form allowed still makes valid settings', () => {
+  const collect = 'a,'.repeat(250)
+  const config = configFromCaller({ name: 'a', language: 'Hindi', greeting: 'g', instructions: 'i', collect })
+  assert.equal(parseConfig(config).ok, true)
+})
