@@ -15,7 +15,7 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.worker import PipelineWorker
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
 from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
@@ -28,16 +28,20 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 import disclosure
+import metrics
 import providers
 import rules
 import slots
 from config import number
-from lifecycle import checkpoint, finish, save_recording, say
+from lifecycle import add_audio, checkpoint, close_recording, delete_old_recordings, finish, say
 from logs import event
 
 # A browser that asked for a call but sends no audio must not hold a line.
 CONNECT_SECONDS = number("CONNECT_SECONDS", 30)
 CHECKPOINT_SECONDS = 5
+SAMPLE_RATE = 16000
+# How much of a call can be lost if this service dies during it.
+RECORD_EVERY_SECONDS = 5
 
 
 class Guard(FrameProcessor):
@@ -157,7 +161,7 @@ def build_services(language, instructions):
 
 async def run_call(connection, call, language, greeting, instructions, max_seconds):
     opening = disclosure.opening(greeting, language)
-    recorder = AudioBufferProcessor(sample_rate=16000)
+    recorder = AudioBufferProcessor(sample_rate=SAMPLE_RATE, buffer_size=SAMPLE_RATE * 2 * RECORD_EVERY_SECONDS)
     transport = SmallWebRTCTransport(
         webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
@@ -173,16 +177,27 @@ async def run_call(connection, call, language, greeting, instructions, max_secon
             user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.7)]),
         ),
     )
+    call["metrics"] = metrics.CallMetrics()
+    measure = metrics.Measure(call["metrics"], {stt.name: "stt", llm.name: "llm", tts.name: "tts"})
     worker = PipelineWorker(
-        Pipeline([transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, transport.output(), recorder, assistant]),
+        Pipeline(
+            [transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, measure, transport.output(), recorder, assistant]
+        ),
+        params=PipelineParams(enable_metrics=True),
         idle_timeout_secs=120,
     )
     call["worker"] = worker
 
+    # Neither handler waits for anything, so the pieces are written in order and the last before closing.
     @recorder.event_handler("on_audio_data")
     async def recorded(processor, audio, sample_rate, channels):
         if audio:
-            await asyncio.to_thread(save_recording, call["sessionId"], audio, sample_rate, channels)
+            add_audio(call["sessionId"], audio, sample_rate, channels)
+
+    @recorder.event_handler("on_recording_stopped")
+    async def recording_done(processor):
+        close_recording(call["sessionId"])
+        delete_old_recordings()
 
     @user.event_handler("on_user_turn_stopped")
     async def heard(aggregator, strategy, message):
@@ -212,8 +227,14 @@ async def run_call(connection, call, language, greeting, instructions, max_secon
         call["ended"] = call["ended"] or time.monotonic()
         await worker.cancel()
 
+    errors = []
+
     @worker.event_handler("on_pipeline_error")
     async def broke(worker, frame):
+        errors.append(frame.error)
+        if len(errors) == 1:
+            # Not the message itself: it can quote what was being said.
+            event("provider.error", "ERROR", callId=call["callId"], workspaceId=call["workspaceId"], processor=getattr(frame.processor, "name", ""))
         if frame.fatal:
             call["reason"] = "voice pipeline error"
 
@@ -249,7 +270,10 @@ async def run_call(connection, call, language, greeting, instructions, max_secon
         call["reason"] = "voice pipeline error"
     finally:
         watcher.cancel()
-        if call["reason"] in ("never connected", "voice pipeline error"):
+        # A call in which the caller heard nothing is not a completed one.
+        if call["started"] is not None and errors and not call["metrics"].spoke and not call["reason"]:
+            call["reason"] = "speech provider error"
+        if call["reason"] in ("never connected", "voice pipeline error", "speech provider error"):
             state = "FAILED"
         elif call["started"] is None:
             state = "CANCELLED"

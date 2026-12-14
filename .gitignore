@@ -1,7 +1,18 @@
 .pgdata/
 .env
 .env.local
+.env.*
+!.env.example
 .DS_Store
 __pycache__/
 .mail-outbox/
 secrets/
+.redisdata/
+backend/worker-id
+backups/
+# Customer data, wherever it is put
+recordings/
+*.wav
+*.pcm
+*.dump
+*.rdb

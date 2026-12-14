@@ -16,6 +16,8 @@ export const workspaces = pgTable('workspaces', {
   opens: integer('opens').notNull().default(540),
   closes: integer('closes').notNull().default(1260),
   closedDays: integer('closed_days').notNull().default(0),
+  plan: text('plan').notNull().default('free'),
+  // This business's own numbers, in place of its plan's.
   maxConcurrent: integer('max_concurrent'),
   dailyMinutes: integer('daily_minutes'),
   // Set while the business waits to be deleted. Nothing may use it then.
@@ -105,6 +107,8 @@ export const calls = pgTable('calls', {
   fields: jsonb('fields').$type<ExtractedField[]>().notNull().default([]),
   transcript: jsonb('transcript').$type<TranscriptLine[]>().notNull().default([]),
   startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  // How long speech recognition, the model and the voice took. See backend/metrics.py.
+  metrics: jsonb('metrics').notNull().default({}),
 })
 
 export const demoRequests = pgTable('demo_requests', {
@@ -170,4 +174,28 @@ export const accountDeletions = pgTable('account_deletions', {
   id: serial('id').primaryKey(),
   userId: text('user_id').notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const jobs = pgTable('jobs', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').notNull(),
+  workspaceId: integer('workspace_id').notNull(),
+  callId: integer('call_id').notNull(),
+  payload: jsonb('payload').notNull().default({}),
+  status: text('status').notNull().default('queued'),
+  attempts: integer('attempts').notNull().default(0),
+  runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
+  lockedAt: timestamp('locked_at', { withTimezone: true }),
+  lastError: text('last_error').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+})
+
+export const callEvents = pgTable('call_events', {
+  id: serial('id').primaryKey(),
+  callId: integer('call_id').notNull(),
+  workspaceId: integer('workspace_id').notNull(),
+  state: text('state').notNull(),
+  reason: text('reason').notNull().default(''),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 })

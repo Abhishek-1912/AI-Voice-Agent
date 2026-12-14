@@ -2,6 +2,7 @@ import { fail } from '@/lib/api'
 import { purgeDueBusinesses } from '@/lib/business-deletion'
 import { applyVoiceEvent, reapStaleCalls, type VoiceEvent } from '@/lib/calls'
 import { callStates, isFinished } from '@/lib/call-state'
+import { kickJobs } from '@/lib/jobs'
 import { applyRetention } from '@/lib/retention'
 import { fromVoiceService } from '@/lib/voice'
 
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
     await reapStaleCalls()
     await applyRetention()
     await purgeDueBusinesses()
+    kickJobs()
     return Response.json({ ok: true })
   }
   if (!body || !isEvent(body)) return fail('Bad request', 400)

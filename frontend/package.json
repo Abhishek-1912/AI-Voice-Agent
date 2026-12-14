@@ -8,11 +8,14 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test tests/unit/*.test.mjs",
-    "test:integration": "next build && node --test --test-concurrency=1 tests/integration/*.test.mjs",
+    "test:integration": "next build && node --test --test-concurrency=1 --test-timeout=300000 --test-force-exit tests/integration/*.test.mjs",
     "db:setup": "node --env-file-if-exists=.env.local db/migrate.mjs up",
     "db:status": "node --env-file-if-exists=.env.local db/migrate.mjs status",
     "db:rollback": "node --env-file-if-exists=.env.local db/migrate.mjs down",
     "lint": "eslint . --max-warnings 0",
+    "plan:set": "node --env-file-if-exists=.env.local scripts/set-plan.mjs",
+    "monitor": "node --env-file-if-exists=.env.local scripts/monitor.mjs",
+    "jobs:retry": "node --env-file-if-exists=.env.local scripts/retry-failed-jobs.mjs",
     "email:test": "node --env-file-if-exists=.env.local scripts/send-test-email.mjs"
   },
   "dependencies": {

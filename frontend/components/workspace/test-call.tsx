@@ -51,7 +51,13 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
       setState('idle')
       return
     }
-    const pc = new RTCPeerConnection()
+    let pc: RTCPeerConnection
+    try {
+      // Without this the call still works when the voice service can be reached directly.
+      pc = new RTCPeerConnection(await api({ action: 'ice' }).catch(() => undefined))
+    } catch {
+      pc = new RTCPeerConnection()
+    }
     live.current = { pc, mic }
     try {
       mic.getTracks().forEach((track) => pc.addTrack(track, mic))
@@ -66,7 +72,7 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
         if (pc.iceGatheringState === 'complete') return resolve()
         const done = () => pc.iceGatheringState === 'complete' && resolve()
         pc.addEventListener('icegatheringstatechange', done)
-        setTimeout(resolve, 3000)
+        setTimeout(resolve, 5000)
       })
       const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, sdp: pc.localDescription!.sdp })
       live.current.callId = callId

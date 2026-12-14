@@ -21,7 +21,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const range = request.headers.get('range')
   if (range) headers.Range = range
   try {
-    const response = await fetch(`${VOICE_URL}/live/recording/${encodeURIComponent(call.sessionId)}`, { headers })
+    const response = await fetch(`${VOICE_URL}/live/recording/${encodeURIComponent(call.sessionId)}`, { headers, redirect: 'manual' })
+    // In object storage: send the browser there with a link that expires.
+    const link = response.status === 302 && response.headers.get('location')
+    if (link) return new Response(null, { status: 302, headers: { Location: link, 'Cache-Control': 'private, no-store' } })
     if (!response.ok) return fail('No recording', 404)
     const out = new Headers({ 'Cache-Control': 'private, no-store' })
     for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {

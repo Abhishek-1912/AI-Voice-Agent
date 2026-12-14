@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       if (!call?.sessionId || !call.state) return fail('Call not found', 404)
       return body.action === 'sync' ? sync(call) : end(call)
     }
+    if (body.action === 'ice') return await iceServers(workspace.id)
     if (body.action !== 'offer') return fail('Bad request', 400)
     return await offer(workspace.id, body)
   } catch (error) {
@@ -44,6 +45,12 @@ export async function POST(request: Request) {
 }
 
 type Call = typeof calls.$inferSelect
+
+/** How this browser can reach the voice service. TURN passwords expire and are only given to signed-in people. */
+async function iceServers(workspaceId: number) {
+  const response = await voice(`/live/ice?label=${workspaceId}`, { timeout: 5000 }).catch(() => null)
+  return Response.json(response?.ok ? await response.json() : { iceServers: [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+}
 
 async function sync(call: Call) {
   const saved = (done: boolean) =>
@@ -151,7 +158,10 @@ async function offer(workspaceId: number, body: Record<string, unknown>) {
       .update(calls)
       .set({ state: 'FAILED', status: statusFor('FAILED'), stateReason: 'could not start', processing: 'done', summary: 'The call did not start.' })
       .where(eq(calls.id, call.id))
-    if (response?.status === 429) return fail('All lines are busy. Try again in a few minutes.', 429)
+    if (response?.status === 429) {
+      const { detail } = await response.json().catch(() => ({ detail: '' }))
+      return fail(detail === 'day' ? 'You reached the number of calls allowed today.' : 'All lines are busy. Try again in a few minutes.', 429)
+    }
     return fail('Could not start the call. Check that the voice service is running (start.sh).', 502)
   }
   const answer = await response.json()

@@ -1,0 +1,82 @@
+// The background job queue, kept in PostgreSQL. Every website process takes jobs from it; a job is run by one
+// of them at a time, tried again when it fails, and picked up again if the process running it dies.
+import { sql } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { log } from '@/lib/log'
+import { giveUpPostCall, postCall } from '@/lib/post-call'
+
+export type Job = { id: number; kind: string; workspaceId: number; callId: number; payload: Record<string, unknown>; attempts: number }
+
+const handlers: Record<string, { run: (job: Job) => Promise<void>; giveUp: (job: Job) => Promise<void> }> = {
+  post_call: { run: postCall, giveUp: giveUpPostCall },
+}
+
+const setting = (name: string, fallback: number) => Number(process.env[name]) || fallback
+
+/** The next job that is due. Businesses with nothing running go first, so one cannot hold up the others. */
+async function claim(): Promise<Job | undefined> {
+  const { rows } = await db.execute<Job>(sql`
+    update jobs set status = 'running', attempts = attempts + 1, locked_at = now()
+    where id = (
+      select j.id from jobs j
+      where (j.status = 'queued' and j.run_after <= now()) or (j.status = 'running' and j.locked_at < now() - interval '3 minutes')
+      order by (select count(*) from jobs r where r.workspace_id = j.workspace_id and r.status = 'running'), j.run_after, j.id
+      for update skip locked limit 1)
+    returning id, kind, workspace_id as "workspaceId", call_id as "callId", payload, attempts`)
+  return rows[0]
+}
+
+async function run(job: Job) {
+  // Only if nobody else has taken the job over in the meantime.
+  const mine = sql`id = ${job.id} and attempts = ${job.attempts}`
+  const handler = handlers[job.kind]
+  try {
+    if (!handler) throw new Error('unknown kind of job')
+    await handler.run(job)
+    await db.execute(sql`update jobs set status = 'done', finished_at = now(), last_error = '' where ${mine}`)
+  } catch (error) {
+    // Our own messages only: what a library says could quote the conversation.
+    const reason = error instanceof JobError ? error.message : (error as Error).name
+    const last = job.attempts >= setting('JOB_MAX_ATTEMPTS', 8)
+    log(last ? 'error' : 'warn', last ? 'job.failed' : 'job.retry', { jobId: job.id, kind: job.kind, callId: job.callId, reason, attempts: job.attempts })
+    if (last) await handler?.giveUp(job)
+    const wait = setting('JOB_RETRY_SECONDS', 10) * 2 ** (job.attempts - 1)
+    await db.execute(
+      last
+        ? sql`update jobs set status = 'failed', finished_at = now(), last_error = ${reason} where ${mine}`
+        : sql`update jobs set status = 'queued', run_after = now() + make_interval(secs => ${wait}), last_error = ${reason} where ${mine}`,
+    )
+  }
+}
+
+/** A failure whose message is safe to keep and log. */
+export class JobError extends Error {}
+
+const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval> }
+
+/** Starts working through the due jobs without waiting for them. */
+export function kickJobs() {
+  if (process.env.JOBS === 'off') return
+  while ((state.jobLanes ?? 0) < setting('JOBS_CONCURRENCY', 3)) {
+    state.jobLanes = (state.jobLanes ?? 0) + 1
+    let found = false
+    void (async () => {
+      for (let job = await claim(); job; job = await claim()) {
+        found = true
+        await run(job)
+      }
+    })()
+      .catch((error) => log('error', 'jobs.unavailable', { reason: (error as Error).name }))
+      .finally(() => {
+        state.jobLanes!--
+        if (found) kickJobs()
+      })
+  }
+}
+
+/** Looks for due jobs for as long as the website runs. */
+export function startJobRunner() {
+  if (process.env.JOBS === 'off' || state.jobTimer) return
+  state.jobTimer = setInterval(kickJobs, setting('JOB_POLL_MS', 2000))
+  state.jobTimer.unref()
+}
