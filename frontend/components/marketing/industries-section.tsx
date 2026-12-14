@@ -29,7 +29,7 @@ export function IndustriesSection() {
   return (
     <section id="industries" className="mx-auto max-w-6xl px-4 py-20 md:px-6">
       <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
-        <figure className="rounded-3xl border border-border bg-[linear-gradient(150deg,#eef5ff,#fff_70%)] p-5 shadow-xl shadow-ink/5 md:p-7">
+        <figure className="rounded-3xl border border-border bg-[linear-gradient(150deg,var(--accent),var(--card)_70%)] p-5 shadow-xl shadow-ink/5 md:p-7">
           <div className="flex items-center gap-3">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
               <Waveform animated bars={5} className="h-5" />
@@ -38,7 +38,7 @@ export function IndustriesSection() {
               <p className="font-bold">Call with your AI employee</p>
               <p className="text-xs text-muted-foreground">Clinic reception · Telugu</p>
             </div>
-            <span className="ml-auto rounded-full bg-signal/15 px-3 py-1 text-xs font-bold text-[#0f8a72]">Completed</span>
+            <span className="ml-auto rounded-full bg-signal/15 px-3 py-1 text-xs font-bold text-success">Completed</span>
           </div>
           <Waveform bars={42} className="my-6 h-14 w-full justify-between text-primary/60" />
           <dl className="grid gap-3 sm:grid-cols-2">

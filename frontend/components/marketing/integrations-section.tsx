@@ -51,7 +51,7 @@ export function IntegrationsSection() {
                     <t.icon className="size-5" aria-hidden="true" />
                   </span>
                   <span className="text-xs font-bold">{t.name}</span>
-                  <span className={t.ready ? 'text-xs font-semibold text-[#0f8a72]' : 'text-xs text-muted-foreground'}>
+                  <span className={t.ready ? 'text-xs font-semibold text-success' : 'text-xs text-muted-foreground'}>
                     {t.ready ? 'Available' : 'Coming soon'}
                   </span>
                 </div>

@@ -18,14 +18,18 @@ export const viewport: Viewport = {
   themeColor: '#f6f7fb',
 }
 
+// Runs while the page is still loading, so a saved dark choice never flashes light first.
+const applyTheme = "try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}"
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`bg-background ${dmSans.variable} ${manrope.variable} ${geistMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`bg-background ${dmSans.variable} ${manrope.variable} ${geistMono.variable}`}>
       <body className="font-sans antialiased">
+        <script dangerouslySetInnerHTML={{ __html: applyTheme }} />
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

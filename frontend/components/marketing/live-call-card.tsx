@@ -70,7 +70,7 @@ export function LiveCallCard() {
               <a.icon className="size-4 text-primary" aria-hidden="true" />
               <span className="font-mono text-xs">{a.label}</span>
               <span className="truncate text-muted-foreground">{a.detail}</span>
-              <CheckCircle2 className="ml-auto size-4 shrink-0 text-[#0f8a72]" aria-label="succeeded" />
+              <CheckCircle2 className="ml-auto size-4 shrink-0 text-success" aria-label="succeeded" />
             </li>
           ))}
         </ul>

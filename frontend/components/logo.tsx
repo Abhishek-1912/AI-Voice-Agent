@@ -20,7 +20,7 @@ export function Waveform({ className, bars = 5, animated = false }: { className?
 
 export function Logo({ inverted = false }: { inverted?: boolean }) {
   return (
-    <span className={cn('flex items-center gap-2.5 font-heading font-extrabold tracking-tight', inverted ? 'text-ink-foreground' : 'text-ink')}>
+    <span className={cn('flex items-center gap-2.5 font-heading font-extrabold tracking-tight', inverted ? 'text-ink-foreground' : 'text-foreground')}>
       <span className="flex size-8 items-center justify-center rounded-[10px] bg-primary text-primary-foreground">
         <Waveform className="h-4" />
       </span>

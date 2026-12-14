@@ -14,14 +14,14 @@ const cards = [
     kicker: '02 / Teach',
     title: 'It answers from what you tell it.',
     body: 'Add your hours, prices and answers to common questions. Test it before a customer hears it.',
-    tone: 'bg-signal/15 text-[#0f8a72]',
+    tone: 'bg-signal/15 text-success',
   },
   {
     icon: PhoneCall,
     kicker: '03 / Talk',
     title: 'Conversations that end with a next step.',
     body: 'Appointment requests, qualified leads and call-back requests are saved for your team.',
-    tone: 'bg-[#fff0e6] text-[#a85f2a]',
+    tone: 'bg-[#fff0e6] text-[#a85f2a] dark:bg-[#3a2a1f] dark:text-[#f3b98a]',
   },
 ]
 

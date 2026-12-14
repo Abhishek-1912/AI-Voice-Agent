@@ -2,10 +2,12 @@ import { ArrowRight } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { HeroVisual } from './hero-visual'
+import { VoiceRings } from './voice-rings'
 
 export function Hero() {
   return (
-    <section className="overflow-hidden bg-[radial-gradient(ellipse_at_75%_25%,#e8f1ff_0,transparent_45%),linear-gradient(180deg,#fff,#f6f7fb)]">
+    <section className="relative isolate overflow-hidden bg-[radial-gradient(ellipse_at_75%_25%,var(--glow)_0,transparent_45%),linear-gradient(180deg,var(--card),var(--background))]">
+      <VoiceRings className="pointer-events-none absolute inset-0 -z-10 size-full" />
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 pt-14 pb-20 md:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
         <div className="flex flex-col gap-7">
           <p className="flex items-center gap-2.5 text-[11px] font-extrabold tracking-[0.14em] text-primary uppercase">

@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Users, UsersRound, Wallet, Workflow } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { cn } from '@/lib/utils'
 
 const groups = [
@@ -113,8 +114,9 @@ export function AppSidebar({ workspaceId, businessName, userName, organizations,
           </Fragment>
         ))}
       </nav>
-      <div className="mt-auto border-t border-sidebar-border p-4">
-        <p className="mb-1 flex items-center gap-2.5 text-sm font-semibold text-sidebar-accent-foreground">
+      <div className="relative mt-auto border-t border-sidebar-border p-4">
+        <ThemeToggle className="absolute top-4 right-4" />
+        <p className="mb-1 flex items-center gap-2.5 pr-11 text-sm font-semibold text-sidebar-accent-foreground">
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-xs text-primary">
             {initial(userName)}
           </span>
