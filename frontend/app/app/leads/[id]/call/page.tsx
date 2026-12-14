@@ -9,6 +9,7 @@ import { leads } from '@/lib/db/schema'
 import { getAiCallers } from '@/lib/db/queries'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function CallLeadPage({
   params,
@@ -35,6 +36,7 @@ export default async function CallLeadPage({
 
   return (
     <>
+      <SameBusiness id={workspace.id} />
       <PageHeader title={`Call ${lead.name}`} description={`${lead.phone}${lead.interest ? ` · ${lead.interest}` : ''}`} />
       <Panel title="Which AI caller?">
         {!caller ? (

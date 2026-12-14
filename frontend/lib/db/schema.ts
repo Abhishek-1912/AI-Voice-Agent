@@ -9,6 +9,9 @@ export const workspaces = pgTable('workspaces', {
   // Who created it. Access comes from memberships, not from this.
   ownerId: text('owner_id'),
   webhookKey: text('webhook_key').notNull().unique().default(sql`replace(gen_random_uuid()::text, '-', '')`),
+  webhookKeyPrevious: text('webhook_key_previous'),
+  webhookPreviousExpiresAt: timestamp('webhook_previous_expires_at', { withTimezone: true }),
+  webhookRotatedAt: timestamp('webhook_rotated_at', { withTimezone: true }),
   name: text('name').notNull(),
   address: text('address').notNull().default(''),
   fees: text('fees').notNull().default(''),
@@ -144,6 +147,8 @@ export const usageEvents = pgTable('usage_events', {
 export const pendingDeletions = pgTable('pending_deletions', {
   sessionId: text('session_id').primaryKey(),
   deletionId: integer('deletion_id'),
+  attempts: integer('attempts').notNull().default(0),
+  lastTriedAt: timestamp('last_tried_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

@@ -25,7 +25,7 @@ function Recording({ id }: { id: number }) {
   );
 }
 
-export function CallExplorer({ calls, canDelete }: { calls: CallRecord[]; canDelete: boolean }) {
+export function CallExplorer({ org, calls, canDelete }: { org: number; calls: CallRecord[]; canDelete: boolean }) {
   const [selectedId, setSelectedId] = useState<number | undefined>(
     calls[0]?.id,
   );
@@ -35,7 +35,7 @@ export function CallExplorer({ calls, canDelete }: { calls: CallRecord[]; canDel
   const call = calls.find((c) => c.id === selectedId) ?? calls[0];
 
   const toolbar = logging ? (
-    <LogCallForm onDone={() => setLogging(false)} />
+    <LogCallForm org={org} onDone={() => setLogging(false)} />
   ) : (
     <div className="flex justify-end">
       <Button size="lg" onClick={() => setLogging(true)}>

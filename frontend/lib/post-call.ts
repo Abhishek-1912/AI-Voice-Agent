@@ -1,5 +1,5 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { JobError, type Job } from '@/lib/jobs'
@@ -13,6 +13,9 @@ const slotOf = (job: Job) => (typeof job.payload.slot === 'string' ? new Date(jo
 
 /** Books the time the caller agreed, once. Returns the words that go in front of the summary. */
 async function book(call: Call, slot: Date | null) {
+  // An earlier report of this call, a guess made while its service was silent, may have booked another time.
+  const ofThisCall = and(eq(appointments.workspaceId, call.workspaceId), eq(appointments.sessionId, call.sessionId!), eq(appointments.status, 'Requested'))
+  await db.delete(appointments).where(slot ? and(ofThisCall, ne(appointments.startsAt, slot)) : ofThisCall)
   if (!slot) return ''
   await db
     .insert(appointments)
@@ -82,5 +85,7 @@ export async function postCall(job: Job) {
 export async function giveUpPostCall(job: Job) {
   const [call] = await db.select().from(calls).where(mine(job))
   if (!call || call.processing === 'done') return
-  await save(job, { outcome: 'No summary', summary: 'A summary could not be made for this call.', fields: [] }, await book(call, slotOf(job)))
+  // A booking that cannot be made must not leave the call looking unfinished.
+  const booking = await book(call, slotOf(job)).catch(() => 'The agreed time could not be booked, so call this person back. ')
+  await save(job, { outcome: 'No summary', summary: 'A summary could not be made for this call.', fields: [] }, booking)
 }

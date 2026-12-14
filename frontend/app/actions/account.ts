@@ -6,7 +6,7 @@ import type { FormState } from '@/app/actions/workspace'
 import { deleteAccount } from '@/lib/account'
 import { auth } from '@/lib/auth'
 import { cancelDeletion, requestDeletion } from '@/lib/business-deletion'
-import { requireWorkspace } from '@/lib/workspace'
+import { SWITCHED, workspaceFor } from '@/lib/workspace'
 
 const field = (form: FormData, key: string) => String(form.get(key) ?? '')
 
@@ -17,7 +17,8 @@ async function signedIn() {
 }
 
 export async function deleteBusiness(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return { ok: false, error: SWITCHED }
   const result = await requestDeletion(workspace, field(form, 'confirmName'))
   if (!result.ok) return result
   redirect('/account')

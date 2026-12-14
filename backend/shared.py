@@ -116,7 +116,9 @@ class Shared:
             for record in records:
                 session = record["sessionId"]
                 pipe.set(f"{P}call:{session}", json.dumps({"worker": self.id, "record": record}), ex=KEEP_SECONDS)
-                pipe.set(f"{P}owner:{session}", self.id, ex=KEEP_SECONDS)
+                # The first to publish a call ran it and has its files. Taking the call over does not move them.
+                pipe.set(f"{P}owner:{session}", self.id, ex=KEEP_SECONDS, nx=True)
+                pipe.expire(f"{P}owner:{session}", KEEP_SECONDS)
                 pipe.sadd(f"{P}calls:open", session)
             pipe.execute()
 
@@ -131,8 +133,11 @@ class Shared:
         """Which voice service ran the call, and so has its files."""
         return self.redis.get(f"{P}owner:{session}")
 
-    def orphans(self):
-        """Takes over the calls of services that are gone and returns their last records, each only once."""
+    def orphans(self, keep=lambda record: None):
+        """Takes over the calls of services that are gone and returns their last records, each only once.
+
+        keep(record) must put a record somewhere safe. Only then is the call marked as ours.
+        """
         taken, now = [], time.monotonic()
         for worker in list(self.missing):
             if self.redis.exists(f"{P}worker:{worker}"):
@@ -149,9 +154,24 @@ class Shared:
                 continue
             # The first to claim it wins.
             if self.redis.set(f"{P}adopted:{session}", self.id, nx=True, ex=60):
+                try:
+                    keep(call["record"])
+                except Exception:
+                    self.redis.delete(f"{P}adopted:{session}")  # so that it is tried again
+                    raise
                 self.publish([call["record"]])
                 taken.append(call["record"])
         return taken
+
+    def retire(self, worker_id):
+        """For a service that is gone for good: stops waiting for its files. Returns how many calls it had."""
+        if self.redis.exists(f"{P}worker:{worker_id}"):
+            raise ValueError(f"{worker_id} is running; stop it first")
+        keys = [key for key in self.redis.scan_iter(f"{P}owner:*", count=500) if self.redis.get(key) == worker_id]
+        if keys:
+            self.redis.delete(*keys)
+        self.redis.srem(f"{P}workers", worker_id)
+        return len(keys)
 
     # Totals for monitoring
 

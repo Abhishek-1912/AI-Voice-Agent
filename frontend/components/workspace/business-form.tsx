@@ -4,6 +4,7 @@ import { startTransition, useActionState } from 'react'
 import { saveBusinessInfo, type FormState } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { Field, FormStatus } from '@/components/workspace/form-fields'
+import { OrgField } from '@/components/workspace/org-field'
 import { weekDays } from '@/lib/hours'
 
 const initial: FormState = { ok: false }
@@ -12,7 +13,7 @@ const area =
 
 type Values = { name: string; address: string; fees: string; info: string; opens: string; closes: string; closedDays: number }
 
-export function BusinessForm(values: Values) {
+export function BusinessForm({ org, ...values }: Values & { org: number }) {
   const [state, action, pending] = useActionState(saveBusinessInfo, initial)
 
   // Submitting this way keeps what was typed when there is an error.
@@ -31,6 +32,7 @@ export function BusinessForm(values: Values) {
 
   return (
     <form action={action} onSubmit={submit} className="grid gap-4 p-5 md:grid-cols-2">
+      <OrgField id={org} />
       <div className="md:col-span-2">
         <Field label="Business name" name="name" defaultValue={values.name} required maxLength={120} />
       </div>

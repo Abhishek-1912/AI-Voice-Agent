@@ -8,6 +8,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
+import ice
 import lifecycle
 import live
 
@@ -78,6 +79,69 @@ class DeletingWhileUploading(unittest.TestCase):
             self.assertEqual(answers, [503])  # not yet: ask again
             self.assertEqual(delete(), {"deleted": True})
         self.assertEqual(stored, set())
+
+
+class AnotherServiceIsSilent(unittest.TestCase):
+    def test_stopping_its_call_says_try_again_not_unknown(self):
+        """"Unknown" makes the website cancel the call, and its minutes are then lost."""
+        shared = mock.Mock(id="here")
+        shared.owner.return_value = "there"
+        shared.worker.return_value = None
+        with mock.patch.object(live, "shared", shared), self.assertRaises(HTTPException) as refused:
+            asyncio.run(live.stop("00000000-0000-0000-0000-000000000002", x_voice_hop=""))
+        self.assertEqual(refused.exception.status_code, 503)
+
+
+class AnErrorAfterTakingALine(unittest.TestCase):
+    def test_the_line_is_given_back(self):
+        session = "00000000-0000-0000-0000-000000000003"
+        body = live.Offer(
+            sdp="x", type="offer", sessionId=session, workspaceId=1, callId=1, maxConcurrent=1, maxSeconds=60,
+            language="en-IN", greeting="hi", instructions="help",
+        )
+        shared = mock.Mock()
+        shared.take.return_value = "ok"
+
+        async def start():
+            with self.assertRaises(RuntimeError):
+                await live.accept(body)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(lifecycle.journal, "folder", Path(folder)),
+            mock.patch.object(lifecycle, "news", asyncio.Event()),
+            mock.patch.object(live, "shared", shared),
+            mock.patch.object(live.ice, "servers", side_effect=RuntimeError("bad setting")),
+            mock.patch.dict(live.calls, clear=True),
+        ):
+            asyncio.run(start())
+            self.assertTrue(live.calls[session]["done"])
+        shared.release.assert_called_once_with(session, 1)
+
+
+class Settings(unittest.TestCase):
+    def test_a_turn_lifetime_that_is_not_a_number_stops_the_start(self):
+        with mock.patch.dict("os.environ", {"TURN_TTL_SECONDS": "1h"}):
+            self.assertIn("TURN_TTL_SECONDS must be a number of seconds above zero", ice.problems())
+
+    def test_several_services_need_shared_recording_storage(self):
+        others = [{"id": "here"}, {"id": "there"}]
+        self.assertTrue(live.storage_missing(others, "here", stored=False, allowed=False))
+        self.assertFalse(live.storage_missing(others, "here", stored=True, allowed=False))
+        self.assertFalse(live.storage_missing(others, "here", stored=False, allowed=True))
+        self.assertFalse(live.storage_missing([{"id": "here"}], "here", stored=False, allowed=False))
+
+
+class RedisNeedsAPassword(unittest.TestCase):
+    def refused(self, url):
+        with mock.patch.dict("os.environ", {"REDIS_URL": url}):
+            return "REDIS_URL needs a password when Redis is on another machine" in live.problems()
+
+    def test_only_a_redis_on_this_machine_may_be_open(self):
+        self.assertTrue(self.refused("redis://redis:6379/0"))
+        self.assertTrue(self.refused("redis://default@10.0.0.5:6379/0"))
+        for url in ("redis://127.0.0.1:6379/0", "redis://localhost:6379/0", "redis://[::1]:6379/0", "redis://:s3cret@redis:6379/0"):
+            self.assertFalse(self.refused(url), url)
 
 
 if __name__ == "__main__":

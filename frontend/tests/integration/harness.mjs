@@ -213,6 +213,7 @@ export async function start(settings = {}) {
         VOICE_DATA: folder(name),
         REDIS_URL: redis.url,
         WORKER_ID: name,
+        ALLOW_LOCAL_RECORDINGS: '1', // several services on one test machine, without storage
         RETRY_SECONDS: '1',
         BEAT_SECONDS: '0.3',
         WORKER_SECONDS: '2',

@@ -9,6 +9,7 @@ import contextlib
 import hmac
 import re
 import time
+import urllib.parse
 from datetime import datetime
 
 import uvicorn
@@ -113,6 +114,11 @@ def upload_recordings():
             uploading.discard(session_id)
 
 
+def storage_missing(workers, worker_id, stored, allowed):
+    """A recording on one service's disk is lost to the others when that service is down."""
+    return not stored and not allowed and any(w["id"] != worker_id for w in workers)
+
+
 async def report():
     """Sends what happens to calls to the app. Nothing slow belongs here: the website acts on these reports."""
     while True:
@@ -147,6 +153,11 @@ async def upkeep():
 @contextlib.asynccontextmanager
 async def lifespan(app):
     lifecycle.journal.recover()
+    others = []
+    with contextlib.suppress(RedisError):
+        others = await asyncio.to_thread(shared.workers)
+    if storage_missing(others, shared.id, storage.enabled(), config.read_env("ALLOW_LOCAL_RECORDINGS") == "1"):
+        raise RuntimeError("More than one voice service needs recording storage: set S3_BUCKET")
     with contextlib.suppress(RedisError):
         await asyncio.to_thread(beat.once)
     tasks = [asyncio.create_task(job) for job in (report(), upkeep(), beat.run())]
@@ -161,8 +172,17 @@ async def lifespan(app):
         shared.leave()
 
 
+def redis_problems():
+    """Redis holds the words of calls, so one reachable over a network must ask for a password."""
+    address = urllib.parse.urlsplit(config.read_env("REDIS_URL"))
+    if not address.hostname or address.hostname in ("127.0.0.1", "localhost", "::1") or address.password:
+        return []
+    return ["REDIS_URL needs a password when Redis is on another machine"]
+
+
 def problems():
-    return config.problems() + providers.problems(rules.LANGUAGE_NAMES) + storage.problems() + ice.problems()
+    found = config.problems() + providers.problems(rules.LANGUAGE_NAMES) + storage.problems() + ice.problems()
+    return found + redis_problems()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -211,7 +231,10 @@ async def owner_elsewhere(session_id):
     owner = await asyncio.to_thread(shared.owner, session_id)
     if not owner or owner == shared.id:
         return None
-    return owner, await asyncio.to_thread(shared.worker, owner)
+    record = await asyncio.to_thread(shared.worker, owner)
+    if not record:
+        event("worker.away", "WARNING", workerId=owner)  # the ID that retire_worker.py takes
+    return owner, record
 
 
 async def passed_on(url, path, **kwargs):
@@ -291,6 +314,15 @@ async def accept(body):
         "hours": (body.opens, body.closes, body.closedDays), "booked": {slots.start_of(t) for t in body.booked},
         "slot": None, "saying": "",
     }
+    try:
+        return await connect(call, body)
+    except Exception:
+        # Whatever went wrong, the line must not stay taken.
+        lifecycle.finish(call, "FAILED", "could not connect")
+        raise
+
+
+async def connect(call, body):
     lifecycle.checkpoint(call)
     max_seconds = min(body.maxSeconds, MAX_CALL_SECONDS)
 
@@ -301,13 +333,9 @@ async def accept(body):
 
     # This service's own way out, with a password fresh enough for this call.
     handler.update_ice_servers([IceServer(**server) for server in ice.servers("voice")])
-    try:
-        answer = await handler.handle_web_request(
-            request=SmallWebRTCRequest(sdp=body.sdp, type=body.type), webrtc_connection_callback=start
-        )
-    except Exception:
-        lifecycle.finish(call, "FAILED", "could not connect")
-        raise
+    answer = await handler.handle_web_request(
+        request=SmallWebRTCRequest(sdp=body.sdp, type=body.type), webrtc_connection_callback=start
+    )
     # So that others know where this call is before the next heartbeat.
     with contextlib.suppress(RedisError):
         await asyncio.to_thread(beat.once)
@@ -337,7 +365,10 @@ async def stop(session_id: str, x_voice_hop: str = Header(default="")):
     if not call:
         if not x_voice_hop and re.match(SESSION_ID, session_id):
             other = await owner_elsewhere(session_id)
-            if other and other[1]:
+            if other:
+                if not other[1]:
+                    # Not "unknown": the website would cancel a call that may be running, and lose its minutes.
+                    raise HTTPException(503, "The voice service running this call is away")
                 return await passed_on(other[1]["url"], f"/live/stop/{session_id}", method="POST", body={})
         raise HTTPException(404, "Call not found")
     if not call["done"]:

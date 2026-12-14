@@ -4,15 +4,17 @@ import { PageHeader } from '@/components/workspace/primitives'
 import { getCalls } from '@/lib/db/queries'
 import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function CallsPage() {
   await connection()
-  const { role } = await requireWorkspace()
+  const { role, id: org } = await requireWorkspace()
   const calls = await getCalls()
   return (
     <>
+      <SameBusiness id={org} />
       <PageHeader title="Calls" description="What was said in each call, with a short summary and the details collected." />
-      <CallExplorer calls={calls} canDelete={can(role, 'data.delete')} />
+      <CallExplorer org={org} calls={calls} canDelete={can(role, 'data.delete')} />
     </>
   )
 }

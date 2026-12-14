@@ -12,8 +12,9 @@ import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
 import { leadStages, type Lead, type LeadStage } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
-function StageSelect({ lead }: { lead: Lead }) {
+function StageSelect({ org, lead }: { org: number; lead: Lead }) {
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState("");
   return (
     <div className="flex items-center gap-2">
       <Badge tone={statusTone(lead.stage)}>{lead.stage}</Badge>
@@ -24,7 +25,11 @@ function StageSelect({ lead }: { lead: Lead }) {
           disabled={pending}
           onChange={(e) => {
             const next = e.target.value as LeadStage;
-            startTransition(() => updateLeadStage(lead.id, next));
+            const form = new FormData();
+            form.set("org", String(org));
+            form.set("id", String(lead.id));
+            form.set("stage", next);
+            startTransition(async () => setError((await updateLeadStage(form)).error ?? ""));
           }}
           className="h-7 rounded-md border border-input bg-card px-1.5 text-xs disabled:opacity-50"
         >
@@ -33,11 +38,12 @@ function StageSelect({ lead }: { lead: Lead }) {
           ))}
         </select>
       </label>
+      {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
     </div>
   );
 }
 
-export function LeadsTable({ leads, canImport, canDelete }: { leads: Lead[]; canImport: boolean; canDelete: boolean }) {
+export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; leads: Lead[]; canImport: boolean; canDelete: boolean }) {
   const [stage, setStage] = useState<LeadStage | "All">("All");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -57,8 +63,8 @@ export function LeadsTable({ leads, canImport, canDelete }: { leads: Lead[]; can
 
   return (
     <>
-      {adding && <AddLeadForm onDone={() => setAdding(false)} />}
-      {canImport && <ImportLeadsForm />}
+      {adding && <AddLeadForm org={org} onDone={() => setAdding(false)} />}
+      {canImport && <ImportLeadsForm org={org} />}
       <Panel>
         <div className="flex flex-col gap-3 border-b border-border p-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -138,7 +144,7 @@ export function LeadsTable({ leads, canImport, canDelete }: { leads: Lead[]; can
                     </Link>
                   </td>
                   <td className="px-4 py-3">
-                    <StageSelect lead={l} />
+                    <StageSelect org={org} lead={l} />
                   </td>
                   <td className="px-4 py-3">{l.interest}</td>
                   <td className="px-4 py-3 font-mono text-xs">{l.budget}</td>

@@ -147,3 +147,70 @@ test('public pages make no claim the product cannot meet', async () => {
     assert.doesNotMatch(answer.text, /answers and makes|balance is zero|is not called again|Every enquiry called quickly/i, page)
   }
 })
+
+describe('the enquiry link can be changed', { timeout: 120_000 }, () => {
+  let owner, worker
+  const keyOf = async () => (await t.one('select webhook_key as key from workspaces where id = $1', [owner.id])).key
+  let phone = 9876511000
+  /** Sends an enquiry to a link and returns what it answered. */
+  const enquire = async (key) => (await t.request(`/api/webhook/leads/${key}`, { method: 'POST', body: { name: 'Ravi', phone: String(phone++) } })).status
+  const rotate = async (who, keep) => {
+    const form = (await t.forms('/app/leads', owner)).find((f) => f.fields.some(([name, value]) => name === 'keep' && value === keep))
+    assert.ok(form, `no form that keeps the old link ${keep} hours`)
+    return t.submit(form, who)
+  }
+
+  before(async () => {
+    owner = await t.business('hooks')
+    worker = await t.person('hooks-member')
+    await t.db.query(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'member')`, [owner.id, worker.userId])
+  })
+
+  test('the old link can keep working for 24 hours', async () => {
+    const old = await keyOf()
+    await rotate(owner, '24')
+    const fresh = await keyOf()
+    assert.notEqual(fresh, old)
+    assert.equal(await enquire(fresh), 201)
+    assert.equal(await enquire(old), 201)
+    await t.db.query(`update workspaces set webhook_previous_expires_at = now() - interval '1 second' where id = $1`, [owner.id])
+    assert.equal(await enquire(old), 404)
+  })
+
+  test('a link that leaked stops at once, along with any older one', async () => {
+    const before24 = await keyOf()
+    await rotate(owner, '24')
+    const leaked = await keyOf()
+    await rotate(owner, '0')
+    assert.equal(await enquire(leaked), 404)
+    assert.equal(await enquire(before24), 404)
+    assert.equal(await enquire(await keyOf()), 201)
+  })
+
+  test('asking to keep the old link again does not cut off one that was already promised', async () => {
+    await rotate(owner, '0')
+    const inUse = await keyOf()
+    await rotate(owner, '24')
+    const answer = await rotate(owner, '24')
+    assert.match(answer.text, /still works/)
+    assert.equal(await enquire(inUse), 201)
+  })
+
+  test('a member cannot change the link', async () => {
+    const key = await keyOf()
+    await rotate(worker, '0')
+    assert.equal(await keyOf(), key)
+  })
+
+  test('deleting the business ends both links, also if it is later kept', async () => {
+    await rotate(owner, '0')
+    const old = await keyOf()
+    await rotate(owner, '24')
+    const fresh = await keyOf()
+    const form = (await t.forms('/app/business', owner)).find((f) => f.html.includes('name="confirmName"'))
+    await t.submit(form, owner, { confirmName: 'Biz hooks' })
+    assert.equal(await enquire(old), 404)
+    assert.equal(await enquire(fresh), 404)
+    assert.equal((await t.one('select webhook_key_previous as old from workspaces where id = $1', [owner.id])).old, null)
+  })
+})

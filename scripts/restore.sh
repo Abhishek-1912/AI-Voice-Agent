@@ -11,7 +11,7 @@ action=${1:?check, db or redis}
 file=${2:?the backup file}
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 
-database() { echo "${DATABASE_URL:-$(cat "${DATABASE_URL_FILE:?set DATABASE_URL}")}"; }
+. "$(dirname "$0")/lib-db.sh"
 work=$(mktemp -d)
 name=
 url=
@@ -33,7 +33,8 @@ put_back() {
 
 case $action in
   check)
-    url=$(database)
+    use_database
+    url=$database_url
     server=${url%%\?*}
     psql "$url" -qc "create database vaani_restore_$$"
     name="vaani_restore_$$"
@@ -46,7 +47,8 @@ case $action in
     ;;
   db)
     [ "${3:-}" = --yes ] || { echo "this replaces the database: add --yes" >&2; exit 1; }
-    put_back "$(database)" --clean --if-exists
+    use_database
+    put_back "$database_url" --clean --if-exists
     echo "database restored"
     ;;
   redis)

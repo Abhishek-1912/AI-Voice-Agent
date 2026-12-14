@@ -74,6 +74,12 @@ try:
     ready = json.loads(get("/api/health/ready"))
     check("containers healthy, website reaches the voice service", ready["voice"] == "ok" and ready["database"] == "ok", json.dumps(ready))
 
+    check("Redis refuses anyone without its password", "NOAUTH" in run(*compose, "exec", "-T", "redis", "redis-cli", "ping", check=False))
+
+    run(*compose, "restart", "redis")
+    run(*compose, "up", "-d", "--wait", "--wait-timeout", "90", "--no-build", "redis")
+    check("Redis starts again after a restart", "NOAUTH" in run(*compose, "exec", "-T", "redis", "redis-cli", "ping", check=False))
+
     get("/api/auth/sign-up/email", {"name": "Check", "email": "check@example.test", "password": "check-password-1", "businessName": "Check Clinic", "callbackURL": "/app"})
     mail = run(*compose, "exec", "-T", "app", "sh", "-c", "cat /tmp/mail/*")
     get(re.search(rf'{APP}/api/auth/verify-email[^"\\ ]+', mail).group(0))

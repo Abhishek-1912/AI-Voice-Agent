@@ -6,30 +6,32 @@ import { redirect } from 'next/navigation'
 import type { FormState } from '@/app/actions/workspace'
 import { auth } from '@/lib/auth'
 import { acceptInvitation, invite, removeMember, revokeInvitation, setRole } from '@/lib/team'
-import { chooseWorkspace, requireWorkspace } from '@/lib/workspace'
+import { chooseWorkspace, requireWorkspace, SWITCHED, workspaceFor } from '@/lib/workspace'
 
 const field = (form: FormData, key: string) => String(form.get(key) ?? '')
 
-async function act(work: (actor: Awaited<ReturnType<typeof requireWorkspace>>) => ReturnType<typeof invite>): Promise<FormState> {
-  const result = await work(await requireWorkspace())
+async function act(form: FormData, work: (actor: Awaited<ReturnType<typeof requireWorkspace>>) => ReturnType<typeof invite>): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return { ok: false, error: SWITCHED }
+  const result = await work(workspace)
   revalidatePath('/app/team')
   return result
 }
 
 export async function inviteMember(_prev: FormState, form: FormData) {
-  return act((actor) => invite(actor, field(form, 'email'), field(form, 'role')))
+  return act(form, (actor) => invite(actor, field(form, 'email'), field(form, 'role')))
 }
 
 export async function cancelInvitation(_prev: FormState, form: FormData) {
-  return act((actor) => revokeInvitation(actor, Number(field(form, 'invitationId'))))
+  return act(form, (actor) => revokeInvitation(actor, Number(field(form, 'invitationId'))))
 }
 
 export async function changeRole(_prev: FormState, form: FormData) {
-  return act((actor) => setRole(actor, field(form, 'userId'), field(form, 'role')))
+  return act(form, (actor) => setRole(actor, field(form, 'userId'), field(form, 'role')))
 }
 
 export async function removeFromTeam(_prev: FormState, form: FormData) {
-  return act((actor) => removeMember(actor, field(form, 'userId')))
+  return act(form, (actor) => removeMember(actor, field(form, 'userId')))
 }
 
 export async function switchOrganization(form: FormData) {

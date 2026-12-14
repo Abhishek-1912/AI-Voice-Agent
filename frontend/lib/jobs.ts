@@ -5,7 +5,7 @@ import { db } from '@/lib/db'
 import { log } from '@/lib/log'
 import { giveUpPostCall, postCall } from '@/lib/post-call'
 
-export type Job = { id: number; kind: string; workspaceId: number; callId: number; payload: Record<string, unknown>; attempts: number }
+export type Job = { id: number; kind: string; workspaceId: number; callId: number; payload: Record<string, unknown>; attempts: number; abandoned: boolean }
 
 const handlers: Record<string, { run: (job: Job) => Promise<void>; giveUp: (job: Job) => Promise<void> }> = {
   post_call: { run: postCall, giveUp: giveUpPostCall },
@@ -15,14 +15,17 @@ const setting = (name: string, fallback: number) => Number(process.env[name]) ||
 
 /** The next job that is due. Businesses with nothing running go first, so one cannot hold up the others. */
 async function claim(): Promise<Job | undefined> {
+  // "materialized" makes the database pick the one job once. Left to itself it may pick again for every row.
   const { rows } = await db.execute<Job>(sql`
-    update jobs set status = 'running', attempts = attempts + 1, locked_at = now()
-    where id = (
-      select j.id from jobs j
+    with due as materialized (
+      select j.id, j.status from jobs j
       where (j.status = 'queued' and j.run_after <= now()) or (j.status = 'running' and j.locked_at < now() - interval '3 minutes')
       order by (select count(*) from jobs r where r.workspace_id = j.workspace_id and r.status = 'running'), j.run_after, j.id
       for update skip locked limit 1)
-    returning id, kind, workspace_id as "workspaceId", call_id as "callId", payload, attempts`)
+    update jobs set status = 'running', attempts = attempts + 1, locked_at = now()
+    from due
+    where jobs.id = due.id
+    returning jobs.id, kind, workspace_id as "workspaceId", call_id as "callId", payload, attempts, due.status = 'running' as abandoned`)
   return rows[0]
 }
 
@@ -30,16 +33,21 @@ async function run(job: Job) {
   // Only if nobody else has taken the job over in the meantime.
   const mine = sql`id = ${job.id} and attempts = ${job.attempts}`
   const handler = handlers[job.kind]
+  const tries = setting('JOB_MAX_ATTEMPTS', 8)
   try {
     if (!handler) throw new Error('unknown kind of job')
+    // Past its last try and still here: whatever ran it died. A new report of the call can also raise the count,
+    // but then the job is queued, not abandoned while running.
+    if (job.abandoned && job.attempts > tries) throw new JobError('it never finished')
     await handler.run(job)
     await db.execute(sql`update jobs set status = 'done', finished_at = now(), last_error = '' where ${mine}`)
   } catch (error) {
     // Our own messages only: what a library says could quote the conversation.
     const reason = error instanceof JobError ? error.message : (error as Error).name
-    const last = job.attempts >= setting('JOB_MAX_ATTEMPTS', 8)
+    const last = job.attempts >= tries
     log(last ? 'error' : 'warn', last ? 'job.failed' : 'job.retry', { jobId: job.id, kind: job.kind, callId: job.callId, reason, attempts: job.attempts })
-    if (last) await handler?.giveUp(job)
+    // A give-up step that fails too must not leave the job to be picked up for ever.
+    if (last) await handler?.giveUp(job).catch((e) => log('error', 'job.give_up_failed', { jobId: job.id, callId: job.callId, reason: (e as Error).name }))
     const wait = setting('JOB_RETRY_SECONDS', 10) * 2 ** (job.attempts - 1)
     await db.execute(
       last

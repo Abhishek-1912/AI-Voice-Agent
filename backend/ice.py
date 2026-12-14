@@ -40,6 +40,11 @@ def policy():
 
 def problems():
     found = []
+    try:
+        if number("TURN_TTL_SECONDS", 3600) <= 0:
+            raise ValueError
+    except ValueError:
+        found.append("TURN_TTL_SECONDS must be a number of seconds above zero")
     for name, schemes in (("ICE_STUN_URLS", ("stun:", "stuns:")), ("TURN_URLS", ("turn:", "turns:"))):
         if any(not url.startswith(schemes) for url in addresses(name)):
             found.append(f"{name} must start with {' or '.join(schemes)}")

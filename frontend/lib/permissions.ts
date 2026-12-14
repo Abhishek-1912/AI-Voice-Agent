@@ -10,6 +10,7 @@ export const permissions = [
   'leads.import',
   'data.delete',
   'webhook.view',
+  'webhook.rotate',
   'billing.view',
   'team.manage',
   'roles.change',

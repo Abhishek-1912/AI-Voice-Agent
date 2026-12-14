@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, inArray, or } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { aiCallers, appointments, calls, leads, pendingDeletions } from '@/lib/db/schema'
 import { activeStates } from '@/lib/call-state'
@@ -17,20 +17,28 @@ async function queueRecordings(tx: Tx, sessionIds: (string | null)[]) {
 }
 
 export async function removeQueuedRecordings() {
+  const started = new Date()
+  // Each is tried once per run, the longest waiting first, so one that cannot be done holds up nothing.
+  const due = or(isNull(pendingDeletions.lastTriedAt), lt(pendingDeletions.lastTriedAt, started))
   for (;;) {
-    const queued = await db.select().from(pendingDeletions).orderBy(pendingDeletions.createdAt).limit(200)
-    let removed = 0
+    const queued = await db
+      .select()
+      .from(pendingDeletions)
+      .where(due)
+      .orderBy(sql`${pendingDeletions.lastTriedAt} asc nulls first`, pendingDeletions.createdAt)
+      .limit(200)
+    if (!queued.length) return
     for (const { sessionId } of queued) {
+      const mine = eq(pendingDeletions.sessionId, sessionId)
+      // Noted before asking, so one that never answers does not stay first in line.
+      await db.update(pendingDeletions).set({ attempts: sql`${pendingDeletions.attempts} + 1`, lastTriedAt: new Date() }).where(mine)
       try {
         const response = await voice(`/live/recording/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-        if (!response.ok) continue
-        await db.delete(pendingDeletions).where(eq(pendingDeletions.sessionId, sessionId))
-        removed++
+        if (response.ok) await db.delete(pendingDeletions).where(mine)
       } catch {
         return // The voice service is off. The hourly clean-up tries again.
       }
     }
-    if (queued.length < 200 || removed === 0) return
   }
 }
 

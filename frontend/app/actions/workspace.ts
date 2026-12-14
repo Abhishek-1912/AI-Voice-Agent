@@ -10,11 +10,13 @@ import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
 import { log } from '@/lib/log'
 import { can } from '@/lib/permissions'
-import { requireWorkspace } from '@/lib/workspace'
+import { rotateWebhookKey } from '@/lib/webhook'
+import { SWITCHED, workspaceFor } from '@/lib/workspace'
 
 export type FormState = { ok: boolean; error?: string; message?: string }
 
 const forbidden: FormState = { ok: false, error: 'Only an owner or admin can do this.' }
+const switched: FormState = { ok: false, error: SWITCHED }
 
 const consentValues = ['Verified', 'Missing', 'Revoked'] as const
 const directions = ['Inbound', 'Outbound'] as const
@@ -47,7 +49,8 @@ function halfHour(value: string) {
 }
 
 export async function saveBusinessInfo(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   if (!can(workspace.role, 'business.edit')) return forbidden
   try {
     const opens = halfHour(text(form, 'opens', 5, true))
@@ -77,7 +80,8 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
 }
 
 export async function addAppointment(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   try {
     // The form gives India time without a zone.
     const startsAt = new Date(`${text(form, 'startsAt', 16, true)}:00+05:30`)
@@ -106,18 +110,23 @@ export async function addAppointment(_prev: FormState, form: FormData): Promise<
   return { ok: true, message: 'Appointment saved' }
 }
 
-export async function setAppointmentStatus(id: number, status: 'Confirmed' | 'Cancelled') {
-  const workspace = await requireWorkspace()
+export async function setAppointmentStatus(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  const id = Number(form.get('id'))
+  const status = String(form.get('status'))
   if (!Number.isInteger(id)) throw new Error('Invalid appointment')
   await db
     .update(appointments)
     .set({ status: oneOf(status, ['Confirmed', 'Cancelled'] as const, 'status') })
     .where(and(eq(appointments.id, id), eq(appointments.workspaceId, workspace.id), ne(appointments.status, 'Cancelled')))
   revalidatePath('/app/appointments')
+  return { ok: true }
 }
 
 export async function createLead(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   try {
     const mobile = indianMobile(phone(form))
     if (!mobile) throw new Error('Enter a 10-digit mobile number')
@@ -142,8 +151,11 @@ export async function createLead(_prev: FormState, form: FormData): Promise<Form
   return { ok: true, message: 'Lead saved' }
 }
 
-export async function updateLeadStage(id: number, stage: LeadStage) {
-  const workspace = await requireWorkspace()
+export async function updateLeadStage(form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  const id = Number(form.get('id'))
+  const stage = String(form.get('stage')) as LeadStage
   if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid lead')
   const next = oneOf(stage, leadStages, 'stage')
   await db
@@ -151,10 +163,12 @@ export async function updateLeadStage(id: number, stage: LeadStage) {
     .set({ stage: next, lastActivity: `Stage → ${next}`, updatedAt: sql`now()` })
     .where(and(eq(leads.id, id), eq(leads.workspaceId, workspace.id)))
   revalidatePath('/app/leads')
+  return { ok: true }
 }
 
 export async function logCall(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   try {
     const minutes = Number(text(form, 'minutes', 6) || '0')
     if (!Number.isFinite(minutes) || minutes < 0 || minutes > 240) throw new Error('Duration must be 0–240 minutes')
@@ -183,7 +197,8 @@ export async function logCall(_prev: FormState, form: FormData): Promise<FormSta
 }
 
 export async function saveAiCaller(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   if (!can(workspace.role, 'callers.edit')) return forbidden
   try {
     const id = Number(text(form, 'id', 12) || '0')
@@ -213,10 +228,22 @@ export async function saveAiCaller(_prev: FormState, form: FormData): Promise<Fo
   return { ok: true, message: 'Saved' }
 }
 
+export async function rotateWebhook(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'webhook.rotate')) return forbidden
+  const keep = form.get('keep') === '24' ? 24 : 0
+  if (!(await rotateWebhookKey(workspace.id, keep)))
+    return { ok: false, error: 'The link before this one still works, and only one old link can be kept. Choose “stop the old one now”, or try again tomorrow.' }
+  revalidatePath('/app/leads')
+  return { ok: true, message: keep ? 'New link made. The old one works for 24 more hours.' : 'New link made. The old one has stopped.' }
+}
+
 export type ImportState = FormState & { rejected?: string[] }
 
 export async function importLeads(_prev: ImportState, form: FormData): Promise<ImportState> {
-  const workspace = await requireWorkspace()
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
   if (!can(workspace.role, 'leads.import')) return forbidden
   try {
     const file = form.get('file')
