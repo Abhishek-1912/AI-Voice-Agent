@@ -5,9 +5,9 @@ const tools = [
   { icon: Webhook, name: 'Website forms', ready: true },
   { icon: Mail, name: 'Email', ready: true },
   { icon: Users, name: 'CRM', ready: false },
-  { icon: CalendarDays, name: 'Calendar', ready: false },
+  { icon: CalendarDays, name: 'Calendar', ready: true },
   { icon: Phone, name: 'Phone numbers', ready: false },
-  { icon: MessageSquare, name: 'Messaging', ready: false },
+  { icon: MessageSquare, name: 'WhatsApp', ready: true },
 ]
 
 // Where each tool sits around the circle on wider screens, in the order above.
@@ -30,7 +30,7 @@ export function IntegrationsSection() {
             AI that fits <span className="text-primary">how you work.</span>
           </h2>
           <p className="leading-relaxed text-muted-foreground">
-            Website enquiries and email alerts work today. The others are planned.
+            Website enquiries and email alerts work today, with one-click WhatsApp and Google Calendar buttons for your team. The others are planned.
           </p>
         </div>
         <div className="relative sm:mx-auto sm:size-[30rem]">

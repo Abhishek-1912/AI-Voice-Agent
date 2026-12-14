@@ -6,8 +6,10 @@ import { ActionForm } from '@/components/workspace/action-form'
 import { AppointmentForm } from '@/components/workspace/appointment-form'
 import { OrgField } from '@/components/workspace/org-field'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
+import { AddToCalendar, ContactButtons } from '@/components/workspace/contact-buttons'
+import { calendarLink, internationalNumber } from '@/lib/contact-links'
 import { db } from '@/lib/db'
-import { appointments, workspaces } from '@/lib/db/schema'
+import { appointments, leads, workspaces } from '@/lib/db/schema'
 import { clockTime, closedDayNames } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
 import { SameBusiness } from '@/components/workspace/same-business'
@@ -30,6 +32,12 @@ export default async function AppointmentsPage() {
     )
     .orderBy(asc(appointments.startsAt))
     .limit(200)
+  // Someone in Leads who has not agreed, or asked to be left alone, gets no contact buttons here either.
+  const people = await db
+    .select({ phone: leads.phone, consent: leads.consent, stage: leads.stage })
+    .from(leads)
+    .where(eq(leads.workspaceId, workspace.id))
+  const blocked = new Set(people.filter((p) => p.consent === 'Revoked' || p.stage === 'Do Not Contact').map((p) => internationalNumber(p.phone)))
 
   return (
     <>
@@ -51,6 +59,20 @@ export default async function AppointmentsPage() {
                 {a.name} <span className="text-muted-foreground">{a.phone}</span>
               </span>
               <Badge>{a.status}</Badge>
+              {blocked.has(internationalNumber(a.phone)) && internationalNumber(a.phone) ? (
+                <span className="text-xs text-muted-foreground">Do not contact</span>
+              ) : (
+                <ContactButtons
+                  name={a.name}
+                  phone={a.phone}
+                  message={
+                    a.status === 'Confirmed'
+                      ? `Hello ${a.name}, this is ${hours.name}. Your appointment on ${when.format(a.startsAt)} is confirmed.`
+                      : `Hello ${a.name}, this is ${hours.name}. Your appointment request for ${when.format(a.startsAt)} is noted. Please reply to confirm.`
+                  }
+                />
+              )}
+              <AddToCalendar name={a.name} href={calendarLink({ name: a.name, business: hours.name, startsAt: a.startsAt })} />
               {a.status === 'Requested' && (
                 <ActionForm action={setAppointmentStatus} className="flex items-center gap-2">
                   <OrgField id={workspace.id} />

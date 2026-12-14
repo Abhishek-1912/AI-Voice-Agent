@@ -5,11 +5,13 @@ import { useState, useTransition } from "react";
 import { Plus, Search } from "lucide-react";
 import { updateLeadStage } from "@/app/actions/workspace";
 import { Button } from "@/components/ui/button";
+import { ContactButtons } from "@/components/workspace/contact-buttons";
 import { AddLeadForm } from "@/components/workspace/add-lead-form";
 import { DeleteButton } from "@/components/workspace/delete-button";
 import { ImportLeadsForm } from "@/components/workspace/import-leads-form";
 import { Badge, Panel, statusTone } from "@/components/workspace/primitives";
 import { leadStages, type Lead, type LeadStage } from "@/lib/demo-data";
+import { mayContact } from "@/lib/contact-links";
 import { cn } from "@/lib/utils";
 
 function StageSelect({ org, lead }: { org: number; lead: Lead }) {
@@ -43,7 +45,7 @@ function StageSelect({ org, lead }: { org: number; lead: Lead }) {
   );
 }
 
-export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; leads: Lead[]; canImport: boolean; canDelete: boolean }) {
+export function LeadsTable({ org, business, leads, canImport, canDelete }: { org: number; business: string; leads: Lead[]; canImport: boolean; canDelete: boolean }) {
   const [stage, setStage] = useState<LeadStage | "All">("All");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -114,11 +116,12 @@ export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; 
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-sm">
+          <table className="w-full min-w-[70rem] text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b border-border">
                 <th className="px-4 py-2.5 font-medium">Lead</th>
                 <th className="px-4 py-2.5 font-medium">Call</th>
+                <th className="px-4 py-2.5 font-medium">Contact</th>
                 <th className="px-4 py-2.5 font-medium">Stage</th>
                 <th className="px-4 py-2.5 font-medium">Interest</th>
                 <th className="px-4 py-2.5 font-medium">Budget</th>
@@ -132,7 +135,7 @@ export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; 
             <tbody className="divide-y divide-border">
               {rows.map((l) => (
                 <tr key={l.id} className="hover:bg-muted/50">
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <span className="block font-medium">{l.name}</span>
                     <span className="font-mono text-xs text-muted-foreground">
                       {l.phone}
@@ -142,6 +145,17 @@ export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; 
                     <Link href={`/app/leads/${l.id}/call`} className="text-primary hover:underline">
                       Call
                     </Link>
+                  </td>
+                  <td className="px-4 py-3">
+                    {mayContact(l) ? (
+                      <ContactButtons
+                        name={l.name}
+                        phone={l.phone}
+                        message={`Hello ${l.name}, this is ${business}. Thank you for your interest. How can we help you?`}
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">No consent</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <StageSelect org={org} lead={l} />
@@ -172,7 +186,7 @@ export function LeadsTable({ org, leads, canImport, canDelete }: { org: number; 
               {rows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={11}
                     className="px-4 py-10 text-center text-muted-foreground"
                   >
                     {leads.length === 0

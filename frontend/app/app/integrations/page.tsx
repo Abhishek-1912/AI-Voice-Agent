@@ -6,17 +6,20 @@ import { Badge, PageHeader } from '@/components/workspace/primitives'
 import { SoonCard } from '@/components/workspace/soon'
 
 const working = [
+  { icon: MessageSquare, title: 'WhatsApp messages', body: 'Open WhatsApp with the message written. Your team presses send.', href: '/app/leads', action: 'Open leads' },
+  { icon: Phone, title: 'Phone from your device', body: 'Call a lead yourself with one tap. The AI does not make phone calls yet.', href: '/app/leads', action: 'Open leads' },
+  { icon: CalendarDays, title: 'Add to Google Calendar', body: 'Save an appointment to your calendar with one click.', href: '/app/appointments', action: 'Open appointments' },
   { icon: Webhook, title: 'Website forms', body: 'Your website sends new enquiries straight into Leads.', href: '/app/leads', action: 'Get your link' },
   { icon: Zap, title: 'Pabbly and Zapier', body: 'Connect other tools to the same private link.', href: '/app/leads', action: 'Get your link' },
   { icon: Mail, title: 'Email', body: 'A team member gets an email when a caller asks for a person.', href: '/app/agents', action: 'Set up handoff' },
 ]
 
 const planned = [
-  { icon: Phone, title: 'Phone numbers', body: 'Answer and make real phone calls.' },
-  { icon: CalendarDays, title: 'Google Calendar', body: 'Put confirmed appointments in your calendar.' },
+  { icon: Phone, title: 'AI phone calls', body: 'The AI employee answers and makes real phone calls.' },
+  { icon: CalendarDays, title: 'Calendar sync', body: 'Appointments appear in your calendar by themselves.' },
   { icon: Table2, title: 'Google Sheets', body: 'Keep a sheet of calls and leads.' },
   { icon: Users, title: 'CRM', body: 'Send contacts to the CRM you already use.' },
-  { icon: MessageSquare, title: 'WhatsApp', body: 'Send a message after a call.' },
+  { icon: MessageSquare, title: 'Automatic WhatsApp', body: 'Send a message by itself after a call, through WhatsApp Business.' },
 ]
 
 export default async function IntegrationsPage() {
