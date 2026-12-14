@@ -10,9 +10,9 @@ export function PageHeader({
   actions?: React.ReactNode
 }) {
   return (
-    <header className="flex flex-col justify-between gap-4 border-b border-border pb-6 md:flex-row md:items-end">
+    <header className="flex flex-col justify-between gap-4 pb-1 md:flex-row md:items-end">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-3xl font-bold">{title}</h1>
         {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -40,10 +40,10 @@ export function Badge({ tone = 'muted', children, className }: { tone?: Tone; ch
 
 export function Panel({ title, action, children, className }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cn('rounded-xl border border-border bg-card', className)}>
+    <section className={cn('rounded-2xl border border-border bg-card shadow-sm shadow-ink/5', className)}>
       {title && (
         <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="text-base font-bold">{title}</h2>
           {action}
         </div>
       )}

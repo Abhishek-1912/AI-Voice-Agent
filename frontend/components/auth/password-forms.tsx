@@ -9,8 +9,8 @@ import { authClient } from '@/lib/auth-client'
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-10">
-      <Link href="/" aria-label="Vaani home">
+    <main data-auth-card className="mx-auto my-auto flex w-[calc(100%-2rem)] max-w-md flex-col gap-6 rounded-2xl border border-border bg-card p-7 shadow-xl shadow-ink/5">
+      <Link href="/" aria-label="UpliftCalls home">
         <Logo />
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

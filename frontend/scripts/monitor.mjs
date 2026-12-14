@@ -109,7 +109,7 @@ async function alert(text) {
 }
 
 if (process.argv.includes('--test')) {
-  const { sent, refused } = await alert('Vaani TEST: alerts are set up. Nothing is wrong.')
+  const { sent, refused } = await alert('UpliftCalls TEST: alerts are set up. Nothing is wrong.')
   console.log(`sent to ${sent} place(s), refused by ${refused}`)
   process.exit(sent && !refused ? 0 : 1)
 }
@@ -137,17 +137,17 @@ for (;;) {
         // Two looks in a row, so a single slow answer wakes nobody.
         if (seen.get(problem) >= 2 && Date.now() - (told.get(problem) ?? 0) >= REPEAT_MS) {
           told.set(problem, Date.now())
-          await alert(`Vaani PROBLEM: ${problem}`)
+          await alert(`UpliftCalls PROBLEM: ${problem}`)
         }
       } else if (!blind || /does not answer|not ready|Redis is down/.test(problem)) {
-        if (told.has(problem)) await alert(`Vaani SOLVED: ${problem}`)
+        if (told.has(problem)) await alert(`UpliftCalls SOLVED: ${problem}`)
         told.delete(problem)
         seen.delete(problem)
       }
     }
     failedWaiting += failed
     if (failedWaiting && Date.now() - failedToldAt >= 300_000) {
-      await alert(`Vaani PROBLEM: ${failedWaiting} calls failed since the last message`)
+      await alert(`UpliftCalls PROBLEM: ${failedWaiting} calls failed since the last message`)
       failedWaiting = 0
       failedToldAt = Date.now()
     }

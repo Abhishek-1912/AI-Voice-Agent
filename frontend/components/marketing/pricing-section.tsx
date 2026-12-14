@@ -67,22 +67,22 @@ export function PricingSection() {
             key={p.name}
             className={cn(
               'flex flex-col gap-6 rounded-2xl border p-6',
-              p.featured ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card',
+              p.featured ? 'border-primary bg-card shadow-xl shadow-primary/10' : 'border-border bg-card',
             )}
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">{p.name}</h3>
               {p.featured && (
-                <span className="rounded-full bg-signal px-2.5 py-0.5 text-xs font-medium text-signal-foreground">
+                <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-primary">
                   Coming soon
                 </span>
               )}
             </div>
             <div>
-              <p className="text-4xl font-semibold tracking-tight">{p.price}</p>
-              <p className={cn('text-sm', p.featured ? 'text-primary-foreground/75' : 'text-muted-foreground')}>{p.cadence}</p>
+              <p className="font-heading text-4xl font-extrabold tracking-tight">{p.price}</p>
+              <p className="text-sm text-muted-foreground">{p.cadence}</p>
             </div>
-            <dl className={cn('grid grid-cols-2 gap-3 rounded-lg p-3 font-mono text-xs', p.featured ? 'bg-primary-foreground/10' : 'bg-muted')}>
+            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-3 font-mono text-xs">
               <div>
                 <dt className="opacity-60">Usage</dt>
                 <dd>{p.usage}</dd>
@@ -95,7 +95,7 @@ export function PricingSection() {
             <ul className="flex flex-1 flex-col gap-2.5">
               {p.features.map((f) => (
                 <li key={f} className="flex items-center gap-2.5 text-sm">
-                  <Check className={cn('size-4', p.featured ? 'text-signal' : 'text-primary')} aria-hidden="true" />
+                  <Check className="size-4 text-primary" aria-hidden="true" />
                   {f}
                 </li>
               ))}
@@ -103,7 +103,7 @@ export function PricingSection() {
             <Link
               href={p.href}
               className={cn(
-                buttonVariants({ variant: p.featured ? 'secondary' : 'outline', size: 'lg' }),
+                buttonVariants({ variant: p.featured ? 'default' : 'outline', size: 'lg' }),
                 'h-10 w-full',
               )}
             >

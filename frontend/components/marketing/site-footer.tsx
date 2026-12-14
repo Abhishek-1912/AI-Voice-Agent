@@ -47,7 +47,7 @@ export function SiteFooter() {
           </nav>
         ))}
       </div>
-      <p className="mx-auto max-w-6xl px-4 pb-10 text-xs text-muted-foreground md:px-6">© 2026 Vaani</p>
+      <p className="mx-auto max-w-6xl px-4 pb-10 text-xs text-muted-foreground md:px-6">© 2026 UpliftCalls</p>
     </footer>
   )
 }

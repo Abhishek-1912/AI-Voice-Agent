@@ -72,7 +72,7 @@ export function DemoSection() {
             </label>
             <label className="flex items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
               <input required type="checkbox" name="consent" className="mt-0.5 size-4 accent-primary" />
-              I agree to be contacted about Vaani by email or phone, as described in the privacy notice. I can withdraw
+              I agree to be contacted about UpliftCalls by email or phone, as described in the privacy notice. I can withdraw
               consent at any time.
             </label>
             {state.error && (

@@ -11,7 +11,7 @@ import { db } from '@/lib/db'
 import { demoRequests } from '@/lib/db/schema'
 import { minutes, usageThisMonth } from '@/lib/usage'
 
-export const metadata: Metadata = { title: 'Owner — Vaani', robots: { index: false } }
+export const metadata: Metadata = { title: 'Owner — UpliftCalls', robots: { index: false } }
 
 // Only the product owner may see these; every other business gets "not found".
 export default async function EnquiriesPage() {

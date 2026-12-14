@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Circle } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Bot, CheckCircle2, Circle, Clock3, IndianRupee, PhoneCall, Users } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { Badge, PageHeader, Panel, statusTone } from '@/components/workspace/primitives'
 import { formatDuration, formatINR, leadStages } from '@/lib/demo-data'
@@ -15,10 +15,10 @@ export default async function OverviewPage() {
 
   const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
   const kpis = [
-    { label: 'Calls', value: String(calls.length), note: 'All saved calls, tests included' },
-    { label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
-    { label: 'Leads', value: String(leads.length), note: 'In your list' },
-    { label: 'AI employees', value: String(callers.length), note: 'Saved' },
+    { icon: PhoneCall, label: 'Calls', value: String(calls.length), note: 'All saved calls, tests included' },
+    { icon: Clock3, label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
+    { icon: Users, label: 'Leads', value: String(leads.length), note: 'In your list' },
+    { icon: Bot, label: 'AI employees', value: String(callers.length), note: 'Saved' },
   ]
   const cost = calls.reduce((sum, c) => sum + c.cost, 0)
 
@@ -56,15 +56,25 @@ export default async function OverviewPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {kpis.map((k) => (
-          <div key={k.label} className="flex flex-col gap-1 rounded-xl border border-border bg-card p-5">
-            <p className="text-xs text-muted-foreground">{k.label}</p>
-            <p className="font-mono text-3xl font-semibold tracking-tight">{k.value}</p>
+          <div key={k.label} className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-5 shadow-sm shadow-ink/5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-muted-foreground">{k.label}</p>
+              <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-primary">
+                <k.icon className="size-4" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="font-heading text-3xl font-bold tracking-tight">{k.value}</p>
             <p className="text-xs text-muted-foreground">{k.note}</p>
           </div>
         ))}
-        <div className="flex flex-col gap-1 rounded-xl bg-ink p-5 text-ink-foreground">
-          <p className="text-xs text-ink-foreground/70">Call cost charged</p>
-          <p className="font-mono text-3xl font-semibold tracking-tight">{formatINR(cost)}</p>
+        <div className="flex flex-col gap-2 rounded-2xl bg-ink p-5 text-ink-foreground">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink-foreground/70">Call cost charged</p>
+            <span className="flex size-8 items-center justify-center rounded-lg bg-ink-foreground/10">
+              <IndianRupee className="size-4" aria-hidden="true" />
+            </span>
+          </div>
+          <p className="font-heading text-3xl font-bold tracking-tight">{formatINR(cost)}</p>
           <p className="mt-auto text-xs text-signal">Payments are not built yet</p>
         </div>
       </div>
@@ -75,8 +85,8 @@ export default async function OverviewPage() {
             {funnel.map((f) => (
               <li key={f.label} className="grid grid-cols-[9rem_1fr_3rem] items-center gap-3 text-sm">
                 <span className="text-muted-foreground">{f.label}</span>
-                <span className="h-6 overflow-hidden rounded bg-muted">
-                  <span className="block h-full rounded bg-primary" style={{ width: `${(f.value / max) * 100}%` }} />
+                <span className="h-3 overflow-hidden rounded-full bg-muted">
+                  <span className="block h-full rounded-full bg-primary" style={{ width: `${(f.value / max) * 100}%` }} />
                 </span>
                 <span className="text-right font-mono">{f.value}</span>
               </li>

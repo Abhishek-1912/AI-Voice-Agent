@@ -1,4 +1,4 @@
-# Vaani (temporary name): what we are building
+# UpliftCalls: what we are building
 
 Date: 12 December 2026. Status: **draft, waiting for approval.**
 

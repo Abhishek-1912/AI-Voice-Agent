@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { sendThroughResend } from '../../lib/resend.ts'
 
 const mail = { to: 'a@example.test', subject: 'Hello', text: 'Body' }
-const account = { RESEND_API_KEY: 're_test_key', MAIL_FROM: 'Vaani <hello@example.test>' }
+const account = { RESEND_API_KEY: 're_test_key', MAIL_FROM: 'UpliftCalls <hello@example.test>' }
 const answers = (status, seen = []) => async (url, init) => (seen.push({ url, init }), new Response('{}', { status }))
 
 test('the email is sent to Resend with the key and sender from the settings', async () => {

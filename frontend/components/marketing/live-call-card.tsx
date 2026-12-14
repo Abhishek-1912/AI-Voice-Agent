@@ -16,21 +16,26 @@ const actions = [
 
 export function LiveCallCard() {
   return (
-    <div className="relative w-full overflow-hidden rounded-2xl bg-ink text-ink-foreground shadow-2xl shadow-ink/20">
-      <div className="flex items-center justify-between border-b border-ink-foreground/10 px-5 py-4">
+    <div className="relative w-full overflow-hidden rounded-2xl border border-border bg-card shadow-2xl shadow-ink/10">
+      <div aria-hidden="true" className="flex gap-1.5 border-b border-border px-5 py-3">
+        <span className="size-2 rounded-full bg-[#ffb7a8]" />
+        <span className="size-2 rounded-full bg-[#f5d18b]" />
+        <span className="size-2 rounded-full bg-[#9ddac7]" />
+      </div>
+      <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-full bg-signal text-signal-foreground">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-accent text-primary">
             <PhoneCall className="size-4" />
           </span>
           <div>
             <p className="text-sm font-medium">Sample conversation</p>
-            <p className="font-mono text-xs text-ink-foreground/60">Hindi · example</p>
+            <p className="font-mono text-xs text-muted-foreground">Hindi · example</p>
           </div>
         </div>
-        <span className="flex items-center gap-2 rounded-full bg-ink-foreground/10 px-3 py-1 text-xs">
+        <span className="flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs">
           <span className="size-1.5 rounded-full bg-signal" />
           Example
-          <Waveform animated className="h-3 text-signal" bars={4} />
+          <Waveform animated className="h-3 text-primary" bars={4} />
         </span>
       </div>
 
@@ -43,7 +48,7 @@ export function LiveCallCard() {
           >
             <p
               className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                t.who === 'AI' ? 'bg-ink-foreground/10' : 'bg-primary text-primary-foreground'
+                t.who === 'AI' ? 'rounded-bl-sm bg-accent' : 'rounded-br-sm bg-signal/15'
               }`}
             >
               <span className="mb-0.5 block font-mono text-[11px] uppercase tracking-wider opacity-60">{t.who}</span>
@@ -53,8 +58,8 @@ export function LiveCallCard() {
         ))}
       </ol>
 
-      <div className="border-t border-ink-foreground/10 bg-ink-foreground/5 px-5 py-4">
-        <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-ink-foreground/60">After the call</p>
+      <div className="border-t border-border bg-background px-5 py-4">
+        <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">After the call</p>
         <ul className="flex flex-col gap-2">
           {actions.map((a, i) => (
             <li
@@ -62,10 +67,10 @@ export function LiveCallCard() {
               className="rise flex items-center gap-3 text-sm"
               style={{ animationDelay: `${2.2 + i * 0.35}s` }}
             >
-              <a.icon className="size-4 text-signal" aria-hidden="true" />
+              <a.icon className="size-4 text-primary" aria-hidden="true" />
               <span className="font-mono text-xs">{a.label}</span>
-              <span className="truncate text-ink-foreground/60">{a.detail}</span>
-              <CheckCircle2 className="ml-auto size-4 shrink-0 text-signal" aria-label="succeeded" />
+              <span className="truncate text-muted-foreground">{a.detail}</span>
+              <CheckCircle2 className="ml-auto size-4 shrink-0 text-[#0f8a72]" aria-label="succeeded" />
             </li>
           ))}
         </ul>

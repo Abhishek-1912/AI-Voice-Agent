@@ -11,7 +11,7 @@ import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { auth } from '@/lib/auth'
 import { waitingForDeletion } from '@/lib/business-deletion'
 
-export const metadata: Metadata = { title: 'Account — Vaani', robots: { index: false } }
+export const metadata: Metadata = { title: 'Account — UpliftCalls', robots: { index: false } }
 
 // Outside /app on purpose: it must work for someone whose only business is waiting to be deleted.
 export default async function AccountPage() {
