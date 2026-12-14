@@ -100,7 +100,7 @@ export async function invite(actor: Actor, address: string, role: string): Promi
 
   const sent = await sendMail({
       to: email,
-      subject: 'You are invited to a team on Vaani',
+      subject: 'You are invited to a team on UpliftCalls',
       text: `You are invited to join "${withoutLinks(actor.name)}" as ${role}. Open this link within ${DAYS_VALID} days:\n\n${process.env.BETTER_AUTH_URL}/invite/${token}\n\nIf you did not expect this, ignore this email.`,
     }).catch(() => false)
   if (!sent) {

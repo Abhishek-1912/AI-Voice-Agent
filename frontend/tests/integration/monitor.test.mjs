@@ -64,7 +64,7 @@ describe('monitoring and alerts', { timeout: 300_000 }, () => {
       env: { ...process.env, ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/hook`, ALERT_EMAIL: '', VOICE_SERVICE_SECRET: t.secret },
     })
     assert.equal(await new Promise((resolve) => run.once('exit', resolve)), 0)
-    assert.match(alerts.pop(), /Vaani TEST/)
+    assert.match(alerts.pop(), /UpliftCalls TEST/)
   })
 
   test('nothing is sent while everything is well', async () => {

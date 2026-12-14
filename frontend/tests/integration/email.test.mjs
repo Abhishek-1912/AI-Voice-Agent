@@ -18,7 +18,7 @@ before(
       })
     })
     await new Promise((resolve) => resend.listen(3199, '127.0.0.1', resolve))
-    t = await start({ RESEND_API_KEY: 're_test_stand_in', MAIL_FROM: 'Vaani <hello@example.test>', RESEND_API_URL: 'http://127.0.0.1:3199/emails' })
+    t = await start({ RESEND_API_KEY: 're_test_stand_in', MAIL_FROM: 'UpliftCalls <hello@example.test>', RESEND_API_URL: 'http://127.0.0.1:3199/emails' })
   },
   { timeout: 120_000 },
 )
@@ -40,7 +40,7 @@ async function owner() {
 test('sign-up confirmation and invitations are delivered through Resend, and a refusal is reported', async () => {
   const a = await owner()
   assert.equal(received[0].authorization, 'Bearer re_test_stand_in')
-  assert.equal(received[0].from, 'Vaani <hello@example.test>')
+  assert.equal(received[0].from, 'UpliftCalls <hello@example.test>')
   assert.match(received[0].subject, /Confirm your email/)
   assert.equal(t.mail().length, 0) // nothing is written to the development folder
 

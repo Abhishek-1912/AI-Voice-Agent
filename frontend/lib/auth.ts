@@ -18,7 +18,7 @@ export const auth = betterAuth({
     sendResetPassword: async ({ user, url }) => {
       await sendMail({
         to: user.email,
-        subject: 'Reset your Vaani password',
+        subject: 'Reset your UpliftCalls password',
         text: `Open this link within one hour to choose a new password:\n\n${url}\n\nIf you did not ask for this, ignore this email.`,
       })
     },
@@ -31,7 +31,7 @@ export const auth = betterAuth({
     sendVerificationEmail: async ({ user, url }) => {
       await sendMail({
         to: user.email,
-        subject: 'Confirm your email for Vaani',
+        subject: 'Confirm your email for UpliftCalls',
         text: `Open this link within one hour to finish creating your account:\n\n${url}`,
       })
     },

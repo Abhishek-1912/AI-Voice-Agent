@@ -7,7 +7,7 @@ const columns = [
     links: [
       { href: '/#product', label: 'How it works' },
       { href: '/#industries', label: 'Who it is for' },
-      { href: '/#pricing', label: 'Pricing' },
+      { href: '/pricing', label: 'Pricing' },
       { href: '/#demo', label: 'Book a demo' },
     ],
   },
@@ -29,7 +29,7 @@ export function SiteFooter() {
         <div className="flex flex-col gap-3">
           <Logo />
           <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-            AI voice assistant for Indian businesses. Working name — final brand to be decided.
+            AI voice assistant for Indian businesses.
           </p>
         </div>
         {columns.map((c) => (
@@ -47,7 +47,7 @@ export function SiteFooter() {
           </nav>
         ))}
       </div>
-      <p className="mx-auto max-w-6xl px-4 pb-10 text-xs text-muted-foreground md:px-6">© 2026 Vaani</p>
+      <p className="mx-auto max-w-6xl px-4 pb-10 text-xs text-muted-foreground md:px-6">© 2026 UpliftCalls</p>
     </footer>
   )
 }

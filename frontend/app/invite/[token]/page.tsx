@@ -8,7 +8,7 @@ import { ActionForm } from '@/components/workspace/action-form'
 import { auth } from '@/lib/auth'
 import { findInvitation } from '@/lib/team'
 
-export const metadata: Metadata = { title: 'Invitation — Vaani', robots: { index: false }, referrer: 'no-referrer' }
+export const metadata: Metadata = { title: 'Invitation — UpliftCalls', robots: { index: false }, referrer: 'no-referrer' }
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
@@ -17,8 +17,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const next = encodeURIComponent(`/invite/${token}`)
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 py-10">
-      <Link href="/" aria-label="Vaani home">
+    <main data-auth-card className="mx-auto my-auto flex w-[calc(100%-2rem)] max-w-md flex-col gap-4 rounded-2xl border border-border bg-card p-7 shadow-xl shadow-ink/5">
+      <Link href="/" aria-label="UpliftCalls home">
         <Logo />
       </Link>
       {!invitation ? (

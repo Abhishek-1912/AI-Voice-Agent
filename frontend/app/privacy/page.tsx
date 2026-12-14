@@ -3,7 +3,7 @@ import { connection } from 'next/server'
 import { LegalPage } from '@/components/marketing/legal-page'
 import { RETENTION_DAYS } from '@/lib/retention'
 
-export const metadata: Metadata = { title: 'Privacy notice — Vaani' }
+export const metadata: Metadata = { title: 'Privacy notice — UpliftCalls' }
 
 const sections = (days: number) => [
   {

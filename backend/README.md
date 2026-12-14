@@ -23,7 +23,7 @@ Without email settings the links are written to `.mail-outbox/` in the folder th
 For real email, create a Resend account and put these in `frontend/.env.local`:
 
     RESEND_API_KEY=...
-    MAIL_FROM=Vaani <no-reply@your-domain>
+    MAIL_FROM=UpliftCalls <no-reply@your-domain>
 
 ## Limits
 

@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
 
-export const metadata: Metadata = { title: 'Terms of use — Vaani' }
+export const metadata: Metadata = { title: 'Terms of use — UpliftCalls' }
 
 const sections = [
   {
     heading: 'The service',
-    body: 'Vaani is software that lets a business set up an AI voice assistant and try it in the browser, and keep a list of its leads. It is in early access. It does not make or answer phone calls yet.',
+    body: 'UpliftCalls is software that lets a business set up an AI voice assistant and try it in the browser, and keep a list of its leads. It is in early access. It does not make or answer phone calls yet.',
   },
   {
     heading: 'Your responsibility',
