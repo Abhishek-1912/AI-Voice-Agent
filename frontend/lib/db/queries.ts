@@ -73,13 +73,13 @@ export async function getAiCallers() {
   return db.select().from(aiCallers).where(eq(aiCallers.workspaceId, id)).orderBy(desc(aiCallers.updatedAt), desc(aiCallers.id))
 }
 
-/** "9:00 AM to 9:00 PM", for the screens that say when appointments can be booked. */
 /** Whether the business has told its AI employees anything about itself. */
 export async function hasBusinessInfo(workspaceId: number) {
   const [row] = await db.select({ address: workspaces.address, fees: workspaces.fees, info: workspaces.info }).from(workspaces).where(eq(workspaces.id, workspaceId))
   return Boolean(row.address || row.fees || row.info)
 }
 
+/** "9:00 AM to 9:00 PM", for the screens that say when appointments can be booked. */
 export async function workingHours(workspaceId: number) {
   const [row] = await db.select({ opens: workspaces.opens, closes: workspaces.closes }).from(workspaces).where(eq(workspaces.id, workspaceId))
   return `${clockTime(row.opens)} to ${clockTime(row.closes)}`
