@@ -41,6 +41,7 @@ export async function getLeads(): Promise<Lead[]> {
 export async function getCalls(): Promise<CallRecord[]> {
   const { id } = await requireWorkspace()
   const rows = await db.select().from(calls).where(eq(calls.workspaceId, id)).orderBy(desc(calls.startedAt), desc(calls.id))
+  const names = new Map((await db.select({ id: aiCallers.id, name: aiCallers.name }).from(aiCallers).where(eq(aiCallers.workspaceId, id))).map((c) => [c.id, c.name]))
   return rows.map((r) => ({
     id: r.id,
     contact: r.contact,
@@ -49,6 +50,7 @@ export async function getCalls(): Promise<CallRecord[]> {
     agent: r.agent,
     agentVersion: r.agentVersion,
     agentId: r.aiCallerId,
+    agentName: names.get(r.aiCallerId ?? 0) ?? r.agent,
     qualified: r.qualified,
     handoffReason: r.handoffReason,
     language: r.language,
@@ -69,6 +71,12 @@ export async function getCalls(): Promise<CallRecord[]> {
 export async function getAiCallers() {
   const { id } = await requireWorkspace()
   return db.select().from(aiCallers).where(eq(aiCallers.workspaceId, id)).orderBy(desc(aiCallers.updatedAt), desc(aiCallers.id))
+}
+
+/** Whether the business has told its AI employees anything about itself. */
+export async function hasBusinessInfo(workspaceId: number) {
+  const [row] = await db.select({ address: workspaces.address, fees: workspaces.fees, info: workspaces.info }).from(workspaces).where(eq(workspaces.id, workspaceId))
+  return Boolean(row.address || row.fees || row.info)
 }
 
 /** "9:00 AM to 9:00 PM", for the screens that say when appointments can be booked. */

@@ -32,11 +32,11 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
   const [logging, setLogging] = useState(false);
   const [filter, setFilter] = useState<"All" | "Inbound" | "Outbound">("All");
   const [employee, setEmployee] = useState("");
-  const employees = [...new Map(calls.flatMap((c) => (c.agentId ? [[c.agentId, c.agent] as const] : [])))];
+  const employees = [...new Map(calls.flatMap((c) => (c.agentId ? [[c.agentId, c.agentName ?? c.agent] as const] : [])))];
   const list = calls.filter(
     (c) => (filter === "All" || c.direction === filter) && (!employee || c.agentId === Number(employee)),
   );
-  const call = list.find((c) => c.id === selectedId) ?? list[0] ?? calls[0];
+  const call = list.find((c) => c.id === selectedId) ?? list[0];
 
   const toolbar = logging ? (
     <LogCallForm org={org} onDone={() => setLogging(false)} />
@@ -48,7 +48,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
     </div>
   );
 
-  if (!call) {
+  if (!calls.length) {
     return (
       <>
         {toolbar}
@@ -114,10 +114,10 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                   onClick={() => {
                     setSelectedId(c.id);
                   }}
-                  aria-current={c.id === call.id}
+                  aria-current={c.id === call?.id}
                   className={cn(
                     "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors",
-                    c.id === call.id ? "bg-primary/5" : "hover:bg-muted/60",
+                    c.id === call?.id ? "bg-primary/5" : "hover:bg-muted/60",
                   )}
                 >
                   {c.direction === "Inbound" ? (
@@ -156,7 +156,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
           </ul>
         </Panel>
 
-        <div className="flex flex-col gap-6">
+        {call && <div className="flex flex-col gap-6">
           <Panel>
             <div className="flex flex-col gap-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -288,7 +288,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
               </Panel>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </>
   );

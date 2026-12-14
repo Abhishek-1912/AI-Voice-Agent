@@ -8,6 +8,7 @@ import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, LayoutDashboard, Me
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { Pending } from '@/components/workspace/pending'
 import { cn } from '@/lib/utils'
 
 const groups = [
@@ -108,6 +109,7 @@ export function AppSidebar({ workspaceId, businessName, userName, organizations,
                 >
                   <item.icon className="size-4" aria-hidden="true" />
                   {item.label}
+                  <Pending />
                 </Link>
               )
             })}

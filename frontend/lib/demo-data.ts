@@ -31,6 +31,8 @@ export type CallRecord = {
   agentVersion: string
   language: string
   agentId?: number | null
+  /** The employee's name now; `agent` is what they were called at the time. */
+  agentName?: string
   qualified?: boolean | null
   handoffReason?: string
   durationSec: number

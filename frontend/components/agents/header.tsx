@@ -1,4 +1,5 @@
 // The state of an AI employee and what can be done to it, shown above every tab.
+import Link from 'next/link'
 import { copyAgentAction, moveAction, publishAction } from '@/app/actions/agents'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
@@ -49,6 +50,9 @@ export function AgentHeader({
         <h1 className="text-2xl font-semibold tracking-tight break-words">{agent.draft.name}</h1>
         <StatusBadge status={agent.status} />
         {live && <span className="text-sm text-muted-foreground">{agent.status === 'published' ? `Version ${live.number} answers calls` : `Last published: version ${live.number}`}</span>}
+        {agent.status === 'published' && (
+          <Link href={`/app/agents/${agent.id}?tab=test`} className="text-sm text-primary hover:underline">Test it</Link>
+        )}
         {live && unpublished && <Badge tone="signal">Unpublished changes</Badge>}
       </div>
       {agent.draft.role && <p className="text-sm text-muted-foreground">{agent.draft.role}</p>}

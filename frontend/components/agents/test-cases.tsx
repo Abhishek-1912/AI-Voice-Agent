@@ -7,7 +7,7 @@ import { Badge, Panel } from '@/components/workspace/primitives'
 import { MAX_CASE_LINES, MAX_CASES, type Case } from '@/lib/agents/test-cases'
 import { formatIST } from '@/lib/db/queries'
 
-export function TestCases({ org, agentId, revision, cases }: { org: number; agentId: number; revision: number; cases: Case[] }) {
+export function TestCases({ org, agentId, settings, cases }: { org: number; agentId: number; settings: string; cases: Case[] }) {
   const hidden = (intent: string, caseId?: number) => (
     <>
       <input type="hidden" name="id" value={agentId} />
@@ -22,14 +22,17 @@ export function TestCases({ org, agentId, revision, cases }: { org: number; agen
         Questions you want answered the same way after every change. Running one tries the saved draft, and each line counts as a test message.
       </p>
       <ul className="divide-y divide-border">
-        {cases.map((c) => (
+        {cases.map((c) => {
+          const stale = c.lastResult && c.lastResult.settings !== settings
+          return (
           <li key={c.id} className="flex flex-col gap-2 p-5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="font-medium break-words">{c.name}</strong>
-              {c.lastResult && <Badge tone={c.lastResult.passed ? 'primary' : 'danger'}>{c.lastResult.passed ? 'Passed' : 'Failed'}</Badge>}
+              {c.lastResult && !stale && <Badge tone={c.lastResult.passed ? 'primary' : 'danger'}>{c.lastResult.passed ? 'Passed' : 'Failed'}</Badge>}
+              {stale && <Badge tone="signal">Run again</Badge>}
               <span className="text-muted-foreground">
                 {c.lastRunAt ? formatIST(c.lastRunAt) : 'Not run yet'}
-                {c.lastResult && c.lastResult.revision !== revision && ' · the draft has changed since'}
+                {stale && ` · it ${c.lastResult!.passed ? 'passed' : 'failed'}, but settings have changed since`}
               </span>
             </div>
             <ol className="flex flex-col gap-2">
@@ -59,7 +62,8 @@ export function TestCases({ org, agentId, revision, cases }: { org: number; agen
               </ActionForm>
             </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
       {cases.length < MAX_CASES && (
         <details className="border-t border-border p-5 text-sm" open={!cases.length}>

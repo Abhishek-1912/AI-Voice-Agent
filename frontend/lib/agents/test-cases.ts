@@ -1,12 +1,15 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
 import { pool } from '@/lib/db'
+import { withKnowledge } from './knowledge'
+import { agentFor, factsOf } from './runtime'
 import { testTurn, type Line } from './text-test'
 
 export const MAX_CASES = 10
 export const MAX_CASE_LINES = 5
 
 export type CaseLine = { say: string; expect: string; avoid: string }
-export type Result = { passed: boolean; revision: number; turns: { reply: string; why: string }[] }
+export type Result = { passed: boolean; settings: string; turns: { reply: string; why: string }[] }
 export type Case = { id: number; name: string; turns: CaseLine[]; lastRunAt: Date | null; lastResult: Result | null }
 
 export async function listCases(workspaceId: number, agentId: number) {
@@ -16,6 +19,14 @@ export async function listCases(workspaceId: number, agentId: number) {
     [workspaceId, agentId],
   )
   return rows
+}
+
+/** Changes when anything a test answer is made from does: the draft, its knowledge, or the business's facts. */
+export async function fingerprint(workspaceId: number, agentId: number) {
+  const found = await agentFor(workspaceId, agentId)
+  if (!found) return ''
+  const [config, { facts }] = await Promise.all([withKnowledge(pool, workspaceId, found.agent.draft), factsOf(workspaceId)])
+  return createHash('sha256').update(JSON.stringify([config, facts])).digest('hex')
 }
 
 type Actor = { workspaceId: number; userId: string; role: string }
@@ -40,14 +51,15 @@ const has = (text: string, phrase: string) => text.toLocaleLowerCase().includes(
 
 /** Says each line to the draft, as a caller would, and checks what came back. */
 export async function runCase(actor: Actor, agentId: number, id: number): Promise<{ ok: true; passed: boolean } | { ok: false; error: string }> {
-  const { rows } = await pool.query<{ turns: CaseLine[]; revision: number }>(
-    `select c.turns, a.draft_revision as revision from agent_test_cases c join ai_callers a on a.id = c.agent_id
-     where c.workspace_id = $1 and c.agent_id = $2 and c.id = $3`,
+  const { rows } = await pool.query<{ turns: CaseLine[] }>(
+    'select turns from agent_test_cases where workspace_id = $1 and agent_id = $2 and id = $3',
     [actor.workspaceId, agentId, id],
   )
   if (!rows[0]) return { ok: false, error: 'Test case not found' }
   const who = { workspaceId: actor.workspaceId, role: actor.role, agentId, use: 'draft' as const }
 
+  // Taken before the run, so a change made while it runs counts as made after it.
+  const settings = await fingerprint(actor.workspaceId, agentId)
   const opening = await testTurn(who, [], {})
   if (!opening.ok) return opening
   const messages: Line[] = [{ role: 'assistant', content: opening.reply }]
@@ -65,7 +77,7 @@ export async function runCase(actor: Actor, agentId: number, id: number): Promis
     ].filter(Boolean)
     turns.push({ reply: answer.reply, why: why.join(' and ') })
   }
-  const result: Result = { passed: turns.every((t) => !t.why), revision: rows[0].revision, turns }
+  const result: Result = { passed: turns.every((t) => !t.why), settings, turns }
   await pool.query('update agent_test_cases set last_run_at = now(), last_result = $2 where id = $1', [id, JSON.stringify(result)])
   return { ok: true, passed: result.passed }
 }
