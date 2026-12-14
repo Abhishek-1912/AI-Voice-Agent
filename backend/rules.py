@@ -115,20 +115,28 @@ def system_prompt(instructions, language, now):
     )
 
 
+# What a model writes when it has nothing, though told to leave the detail out.
+NO_ANSWER = {
+    "", "-", "na", "n/a", "none", "null", "unknown", "declined", "refused", "not mentioned", "not provided", "not said",
+    "not given", "not specified", "not stated", "not shared", "not answered", "not available", "did not say",
+}
+
+
 def summarize(request, complete):
     lines = [f"{'AI' if m.get('speaker') == 'AI' else 'Caller'}: {str(m.get('text', ''))[:1000]}" for m in request.get("transcript", [])[-60:]]
     system = (
         "Summarise this phone call for the business owner in simple English. Answer with only JSON: "
         '{"outcome": "a few words", "summary": "two short sentences", "fields": {"detail name": "value"}}. '
         "Say the caller chose or booked a time only if the caller's own words choose it; a time the AI only offered is not chosen. "
-        f"In fields use only details the caller actually said; leave out a detail that was not said. List: {str(request.get('collect', ''))[:500]}"
+        "Name each detail in fields exactly as it is written in the list, without translating it. "
+        f"In fields use only details the caller actually said; leave out a detail that was not said. List: {str(request.get('collect', ''))[:2000]}"
     )
     text = complete(system, [{"role": "user", "content": "\n".join(lines)}], 500, 0)
     found = re.search(r"\{.*\}", text, re.S)
     try:
         data = json.loads(found.group())
         fields = [{"label": str(k)[:80], "value": str(v)[:200]} for k, v in dict(data.get("fields") or {}).items()
-                  if v and str(v).strip().lower() not in ("not mentioned", "not provided", "not said", "unknown", "none", "n/a")]
+                  if v and str(v).strip().lower().strip(".") not in NO_ANSWER]
         return {"outcome": str(data["outcome"])[:160], "summary": str(data["summary"])[:1000], "fields": fields}
     except (AttributeError, KeyError, TypeError, ValueError):
         raise RuntimeError("Could not make a summary. Try End call again.") from None

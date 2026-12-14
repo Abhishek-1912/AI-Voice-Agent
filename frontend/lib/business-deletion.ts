@@ -137,6 +137,7 @@ async function removeRows(deletionId: number) {
         (select count(*) from calls where workspace_id = ${id})::int as calls,
         (select count(*) from appointments where workspace_id = ${id})::int as appointments,
         (select count(*) from ai_callers where workspace_id = ${id})::int as "aiCallers",
+        (select count(*) from knowledge_items where workspace_id = ${id})::int as "knowledgeItems",
         (select count(*) from memberships where workspace_id = ${id})::int as members`)
     // The business name typed at sign-up sits on the owner's account too.
     await tx.execute(sql`

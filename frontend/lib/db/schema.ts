@@ -125,6 +125,10 @@ export const calls = pgTable('calls', {
   agentVersionId: integer('agent_version_id'),
   channel: text('channel').notNull().default('browser'),
   isTest: boolean('is_test').notNull().default(false),
+  // Whether every required lead question was answered. Null when the employee does not qualify leads.
+  qualified: boolean('qualified'),
+  handoffReason: text('handoff_reason').notNull().default(''),
+  handoffAt: timestamp('handoff_at', { withTimezone: true }),
 })
 
 export const agentVersions = pgTable('agent_versions', {
@@ -138,6 +142,26 @@ export const agentVersions = pgTable('agent_versions', {
   createdBy: text('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const knowledgeItems = pgTable('knowledge_items', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  content: text('content').notNull(),
+  createdBy: text('created_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const agentChannels = pgTable(
+  'agent_channels',
+  {
+    workspaceId: integer('workspace_id').notNull(),
+    channel: text('channel').notNull(),
+    agentId: integer('agent_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.channel] })],
+)
 
 export const demoRequests = pgTable('demo_requests', {
   id: serial('id').primaryKey(),

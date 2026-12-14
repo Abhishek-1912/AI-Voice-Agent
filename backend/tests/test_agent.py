@@ -6,6 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 import rules
+from agent import handoff as handoff_rules
 from agent import prompt, spec, turn
 
 SAMPLE = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/fixtures/agent-config.json").read_text(encoding="utf-8"))
@@ -73,6 +74,97 @@ class Turn(unittest.TestCase):
         self.assertIsInstance(decided, turn.Ask)
         self.assertIn("it is free", " ".join(decided.notes))
         self.assertEqual(state["slot"].hour, 17)
+
+
+
+class Handoff(unittest.TestCase):
+    ON = {"enabled": True, "onRequest": True, "topics": ["refund", "ఫిర్యాదు"], "message": "Our team will call you.", "notifyUserId": None}
+
+    def turn(self, *lines, language="English", handoff=None, state=None, booking=True):
+        settings = {**PLAIN, "language": language, "handoff": {**self.ON, **(handoff or {})}, "capabilities": {"booking": booking, "qualification": False}}
+        state = state if state is not None else {"slot": None, "booked": set(), "hours": (540, 1260, 0)}
+        history = [{"role": "user", "content": line} for line in lines]
+        # No model may be asked: the rules alone decide.
+        decided = turn.decide_turn(history, state, spec.AgentSpec.model_validate(settings), NOW, lambda *args: "{}")
+        return decided, state
+
+    def test_asking_for_a_person_is_understood_in_each_language(self):
+        for line in (
+            "I want to talk to a person", "Can I speak with someone please", "connect me to a human", "No, let me talk to your manager",
+            "I don't want this, connect me to a human", "Is there a person I can talk to?",
+            "मुझे किसी इंसान से बात करनी है", "मैनेजर से बात कराइए", "मुझे आदमी से बात करना है",
+            "నేను మనిషితో మాట్లాడాలి", "ఎవరితోనైనా మాట్లాడించండి", "స్టాఫ్‌తో మాట్లాడాలి", "person తో మాట్లాడాలి",
+        ):
+            decided, state = self.turn(line)
+            self.assertEqual(decided, turn.Say("Our team will call you."), line)
+            self.assertEqual(state["handoff"], "asked for a person", line)
+
+    def test_other_words_do_not_hand_the_call_over(self):
+        for line in (
+            "Are you a human?", "Am I talking to a person?", "I don't want to talk to a person", "No need to speak to anyone",
+            "क्या मैं किसी इंसान से बात कर रहा हूँ?", "मुझे किसी से बात नहीं करनी",
+            "నేను మనిషితో మాట్లాడుతున్నానా?", "ఎవరితో మాట్లాడాల్సిన అవసరం లేదు",
+            "My husband is a manager", "I want to visit tomorrow",
+        ):
+            decided, state = self.turn(line, booking=False)
+            self.assertEqual(decided, turn.Ask(), line)
+            self.assertFalse(state.get("handoff"), line)
+
+    def test_a_topic_of_the_business_hands_over(self):
+        self.assertEqual(self.turn("I want a Refund now")[1]["handoff"], "topic: refund")
+        self.assertEqual(self.turn("నా ఫిర్యాదులు ఉన్నాయి", language="Telugu")[1]["handoff"], "topic: ఫిర్యాదు")
+        self.assertFalse(self.turn("Is it refundable?", booking=False)[1].get("handoff"))
+
+    def test_nothing_happens_when_it_is_off(self):
+        self.assertFalse(self.turn("I want to talk to a person", handoff={"enabled": False}, booking=False)[1].get("handoff"))
+        self.assertFalse(self.turn("I want to talk to a person", handoff={"onRequest": False}, booking=False)[1].get("handoff"))
+
+    def test_without_a_message_of_its_own_it_promises_only_a_call_back(self):
+        for language in ("English", "Hindi", "Telugu"):
+            decided, _ = self.turn("I want to talk to a person", language=language, handoff={"message": ""})
+            self.assertEqual(decided.text, handoff_rules.PROMISE[spec.LANGUAGE_CODES[language]])
+
+    def test_it_wins_over_a_time_and_is_kept_when_the_caller_speaks_again(self):
+        decided, state = self.turn("I want to come tomorrow at 5", "actually let me talk to a person")
+        self.assertEqual(decided, turn.Say("Our team will call you."))
+        # Words said after asking, before any answer, do not lose the request.
+        decided, state = self.turn("let me talk to a person", "hello?")
+        self.assertEqual(state["handoff"], "asked for a person")
+
+    def test_a_topic_said_again_is_left_to_the_model(self):
+        _, state = self.turn("refund please")
+        decided, _ = self.turn("about the refund", state=state, booking=False)
+        self.assertEqual(decided, turn.Ask())
+        self.assertEqual(state["handoff"], "topic: refund")
+
+    def test_talking_about_talking_is_not_asking_for_a_person(self):
+        for line in (
+            "I'll talk to someone and let you know", "I will speak to someone at home first", "I want to talk to my manager before deciding",
+            "I had to talk to the staff there",
+            "मैं किसी से बात करके बताऊंगा", "मैंने कल आपके स्टाफ से बात की थी", "मैं किसी से बात करूंगा",
+            "నిన్న మీ స్టాఫ్ తో మాట్లాడాను", "ఎవరితో మాట్లాడి చెప్తాను",
+        ):
+            self.assertFalse(self.turn(line, booking=False)[1].get("handoff"), line)
+
+    def test_other_ways_of_asking_are_understood(self):
+        for line in (
+            "I need a real person", "give me a human", "can I talk to the owner", "I want to speak to the doctor",
+            "I don't understand you connect me to a person",
+            "क्या आप मुझे किसी स्टाफ से कनेक्ट कर सकते हैं", "पर्सन से कनेक्ट करो", "क्या मैं किसी इंसान से बात कर सकता हूँ",
+            "మనిషి కావాలి", "ఎవరితోనైనా మాట్లాడవచ్చా", "మేనేజర్‌తో మాట్లాడాలని ఉంది",
+        ):
+            self.assertEqual(self.turn(line, booking=False)[1].get("handoff"), "asked for a person", line)
+
+    def test_an_english_topic_is_found_in_the_plural(self):
+        self.assertEqual(self.turn("Do you give refunds?")[1]["handoff"], "topic: refund")
+
+
+class Summary(unittest.TestCase):
+    def test_words_that_mean_no_answer_are_not_an_answer(self):
+        said = {"Name": "Ravi", "City": "Not given", "Class": "not specified", "Budget": "Declined", "Age": "-", "Area": "Did not say"}
+        reply = json.dumps({"outcome": "x", "summary": "y", "fields": said})
+        result = rules.summarize({"transcript": [], "collect": ""}, lambda *args: reply)
+        self.assertEqual(result["fields"], [{"label": "Name", "value": "Ravi"}])
 
 
 if __name__ == "__main__":

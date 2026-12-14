@@ -47,7 +47,7 @@ describe('upgrading an old database', () => {
   after(drop)
 
   test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
-    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql/)
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql[\s\S]*Applied 010_knowledge\.sql[\s\S]*Applied 011_skills\.sql/)
     assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
     assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
     assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
@@ -69,6 +69,8 @@ describe('upgrading an old database', () => {
 
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 011_skills\.sql/)
+    assert.match(migrate('down', '--yes'), /Rolled back 010_knowledge\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 009_agents\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 008_hardening\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 007_invitation_sends\.sql/)
@@ -124,7 +126,7 @@ describe('giving existing AI callers their first version', () => {
   })
 
   test('rolling back keeps the callers, and upgrading again works', async () => {
-    migrate('down', '--yes')
+    migrate('down', '--steps', '3', '--yes')
     assert.equal((await rows('select * from ai_callers')).length, 4)
     migrate('up')
     assert.equal((await callers()).length, 4)

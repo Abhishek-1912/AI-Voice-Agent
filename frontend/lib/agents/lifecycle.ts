@@ -4,6 +4,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { can, type Permission } from '../permissions.ts'
 import { parseConfig, type AgentConfig } from './config.ts'
+import { withKnowledge } from './knowledge.ts'
 
 export type Actor = { workspaceId: number; userId: string; role: string }
 export type Refusal = {
@@ -80,12 +81,19 @@ export async function createAgent(pool: Pool, actor: Actor, config: AgentConfig)
   return { ok: true, id: row.id }
 }
 
-async function writeDraft(client: PoolClient, row: Row, patch: Partial<AgentConfig>): Promise<Done<{ config: AgentConfig; revision: number }>> {
-  const parsed = parseConfig({ ...row.draft, ...patch, schema: 1 })
+// A draft keeps only which knowledge items it uses. Their text is filled in, checked and frozen at publish.
+const checked = async (client: PoolClient, actor: Actor, settings: AgentConfig) =>
+  parseConfig(await withKnowledge(client, actor.workspaceId, settings))
+
+async function writeDraft(client: PoolClient, actor: Actor, row: Row, patch: Partial<AgentConfig>): Promise<Done<{ config: AgentConfig; revision: number }>> {
+  // Which items exist is settled here; their size is not, or an item that grew would block every other change.
+  const { knowledgeIds } = await withKnowledge(client, actor.workspaceId, { ...row.draft, ...patch })
+  const parsed = parseConfig({ ...row.draft, ...patch, knowledgeIds, knowledge: [], schema: 1 })
   if (!parsed.ok) return refused('invalid', Object.values(parsed.errors).join('. '), parsed.errors)
+  const config = parsed.config
   const revision = row.draftRevision + 1
-  await client.query('update ai_callers set draft = $2, draft_revision = $3, updated_at = now() where id = $1', [row.id, parsed.config, revision])
-  return { ok: true, config: parsed.config, revision }
+  await client.query('update ai_callers set draft = $2, draft_revision = $3, updated_at = now() where id = $1', [row.id, config, revision])
+  return { ok: true, config, revision }
 }
 
 /** Changes parts of the draft. Nothing that answers calls changes. The description is a note for the team. */
@@ -93,7 +101,19 @@ export function saveDraft(pool: Pool, actor: Actor, id: number, revision: number
   return onAgent<{ revision: number }>(pool, actor, id, 'callers.edit', async (client, row) => {
     if (row.status === 'archived') return archived
     if (row.draftRevision !== revision) return stale
-    const saved = await writeDraft(client, row, patch)
+    if (patch.knowledgeIds) {
+      // Ticking something that is not in this business's library is a mistake to report, not to hide.
+      const ticked = await withKnowledge(client, actor.workspaceId, { ...row.draft, knowledgeIds: patch.knowledgeIds })
+      if (ticked.knowledgeIds.length !== patch.knowledgeIds.length) return refused('invalid', 'That knowledge item was not found. Reload the page.')
+      const sized = parseConfig(ticked)
+      if (!sized.ok && sized.errors.knowledge) return refused('invalid', sized.errors.knowledge, sized.errors)
+    }
+    const notify = patch.handoff?.notifyUserId
+    if (notify) {
+      const { rowCount } = await client.query('select 1 from memberships where workspace_id = $1 and user_id = $2', [actor.workspaceId, notify])
+      if (!rowCount) return refused('invalid', 'That person is not in your team.')
+    }
+    const saved = await writeDraft(client, actor, row, patch)
     if (saved.ok && description !== undefined) await client.query('update ai_callers set description = $2 where id = $1', [row.id, description.trim().slice(0, 500)])
     return saved.ok ? { ok: true, revision: saved.revision } : saved
   })
@@ -108,7 +128,7 @@ export function restoreVersion(pool: Pool, actor: Actor, id: number, versionId: 
       rows: [version],
     } = await client.query<{ config: AgentConfig }>('select config from agent_versions where id = $1 and agent_id = $2', [versionId, row.id])
     if (!version) return refused('missing', 'Version not found')
-    const saved = await writeDraft(client, row, version.config)
+    const saved = await writeDraft(client, actor, row, version.config)
     return saved.ok ? { ok: true, revision: saved.revision } : saved
   })
 }
@@ -137,7 +157,7 @@ export function publish(pool: Pool, actor: Actor, id: number, revision: number, 
   return onAgent<{ number: number }>(pool, actor, id, 'agents.publish', async (client, row) => {
     if (row.status === 'archived') return archived
     if (row.draftRevision !== revision) return stale
-    const parsed = parseConfig(row.draft)
+    const parsed = await checked(client, actor, row.draft)
     if (!parsed.ok) return refused('invalid', Object.values(parsed.errors).join('. '), parsed.errors)
     return { ok: true, number: await freeze(client, actor, row, parsed.config, revision, note) }
   })

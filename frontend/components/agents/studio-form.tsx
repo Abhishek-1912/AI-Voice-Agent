@@ -1,10 +1,13 @@
 'use client'
 
-import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
+import { createContext, startTransition, useActionState, useEffect, useRef, useState } from 'react'
 import type { FormState } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { FormStatus } from '@/components/workspace/form-fields'
 import { OrgField } from '@/components/workspace/org-field'
+
+/** For parts of a form that change it without typing, such as removing a row. */
+export const Touched = createContext<() => void>(() => {})
 
 /**
  * The form of one tab. It keeps what was typed when a save is refused, and warns before unsaved text is left.
@@ -70,13 +73,15 @@ export function StudioForm({
     }
   }, [dirty])
 
+  const touched = () => {
+    typed.current++
+    setDirty(true)
+  }
+
   return (
     <form
       action={run}
-      onChange={() => {
-        typed.current++
-        setDirty(true)
-      }}
+      onChange={touched}
       onSubmit={(event) => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
@@ -89,7 +94,7 @@ export function StudioForm({
       <input type="hidden" name="revision" value={base} />
       <OrgField id={org} />
       <fieldset key={drawn} disabled={!edit} className="grid gap-4 p-5 md:grid-cols-2">
-        {children}
+        <Touched.Provider value={touched}>{children}</Touched.Provider>
       </fieldset>
       {edit && (
         <div className="flex flex-wrap items-center gap-4 px-5 pb-5">

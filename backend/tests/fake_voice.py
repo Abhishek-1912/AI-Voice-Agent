@@ -34,6 +34,12 @@ EARLY = "words said over the opening"
 LATER = "I want to visit tomorrow at 5 pm"
 
 
+def later():
+    """What the caller says after the opening. A test can write its own words."""
+    words = lifecycle.DATA / "caller-says"
+    return words.read_text(encoding="utf-8").strip() if words.exists() else LATER
+
+
 class Hears(FrameProcessor):
     """Says one thing while the opening is playing, and one thing after it."""
 
@@ -53,7 +59,7 @@ class Hears(FrameProcessor):
         if isinstance(frame, BotStartedSpeakingFrame):
             self.create_task(self.say(EARLY, 0.2))
         elif isinstance(frame, BotStoppedSpeakingFrame):
-            self.create_task(self.say(LATER, 0.3))
+            self.create_task(self.say(later(), 0.3))
         await self.push_frame(frame, direction)
 
 
@@ -86,7 +92,10 @@ def summarize(request, complete):
         log.write(str(request.get("collect", "")) + "\n")
     if (lifecycle.DATA / "summary-fails").exists():
         raise RuntimeError("provider down")
-    return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": [{"label": "Name", "value": "Ravi"}]}
+    answered = lifecycle.DATA / "answered"  # "label=value" on each line, when a test wants its own
+    lines = answered.read_text(encoding="utf-8").splitlines() if answered.exists() else ["Name=Ravi"]
+    fields = [{"label": line.partition("=")[0], "value": line.partition("=")[2]} for line in lines]
+    return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": fields}
 
 
 def services(language, prompt, voice):

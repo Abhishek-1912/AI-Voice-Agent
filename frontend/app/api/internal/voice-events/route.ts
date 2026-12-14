@@ -23,6 +23,9 @@ function isEvent(body: Record<string, unknown>): body is VoiceEvent & Record<str
     Number.isFinite(body.seconds) &&
     (body.startedAt === null || !Number.isNaN(Date.parse(String(body.startedAt)))) &&
     (body.slot === null || !Number.isNaN(Date.parse(String(body.slot)))) &&
+    // A voice service from before handoffs sends neither.
+    (body.handoff === undefined || typeof body.handoff === 'string') &&
+    (body.handoffAt === undefined || body.handoffAt === null || !Number.isNaN(Date.parse(String(body.handoffAt)))) &&
     Array.isArray(body.lines) &&
     body.lines.every(isLine)
   )

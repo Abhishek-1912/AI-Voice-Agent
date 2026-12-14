@@ -340,7 +340,9 @@ export async function start(settings = {}) {
   async function submit(form, who, changes = {}) {
     const data = new FormData()
     const values = new Map(form.fields)
-    for (const [name, value] of Object.entries(changes)) values.set(name, value)
+    for (const [name, value] of Object.entries(changes))
+      if (value === null) values.delete(name) // a box that was unticked
+      else values.set(name, value)
     for (const [name, value] of values) data.append(name, value)
     const response = await fetch(APP + form.page, {
       method: 'POST',

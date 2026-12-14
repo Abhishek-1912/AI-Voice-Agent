@@ -100,6 +100,7 @@ def checkpoint(call):
         "state": call["state"], "reason": call["reason"], "connected": call["started"] is not None,
         "startedAt": call["startedAt"], "seconds": connected_seconds(call), "lines": call["lines"],
         "slot": call["slot"].isoformat() if call["slot"] else None, "ended": call["done"],
+        "handoff": call.get("handoff", ""), "handoffAt": call.get("handoffAt"),
         "metrics": call["metrics"].summary() if call.get("metrics") else {},
     })
     news.set()

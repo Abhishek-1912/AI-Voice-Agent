@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { switchOrganization } from '@/app/actions/team'
 import { usePathname } from 'next/navigation'
-import { Bot, Building2, CalendarCheck, LayoutDashboard, Megaphone, PhoneCall, Users, UsersRound, Wallet } from 'lucide-react'
+import { BookOpen, Bot, Building2, CalendarCheck, LayoutDashboard, Megaphone, PhoneCall, Users, UsersRound, Wallet } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,7 @@ const nav = [
   { href: '/app', label: 'Overview', icon: LayoutDashboard },
   { href: '/app/business', label: 'Business info', icon: Building2 },
   { href: '/app/agents', label: 'AI employees', icon: Bot },
+  { href: '/app/knowledge', label: 'Knowledge', icon: BookOpen },
   { href: '/app/calls', label: 'Calls', icon: PhoneCall },
   { href: '/app/appointments', label: 'Appointments', icon: CalendarCheck },
   { href: '/app/campaigns', label: 'Campaigns', icon: Megaphone },

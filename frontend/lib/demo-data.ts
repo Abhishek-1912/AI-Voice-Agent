@@ -30,6 +30,9 @@ export type CallRecord = {
   agent: string
   agentVersion: string
   language: string
+  agentId?: number | null
+  qualified?: boolean | null
+  handoffReason?: string
   durationSec: number
   status: 'Completed' | 'Transferred' | 'No answer' | 'Busy' | 'Failed'
   outcome: string

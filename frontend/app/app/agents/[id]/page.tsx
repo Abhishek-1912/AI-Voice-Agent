@@ -1,21 +1,26 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { AgentHeader } from '@/components/agents/header'
-import { Basics, Instructions, Versions, VoiceTab } from '@/components/agents/tabs'
+import { Basics, Capabilities, Channels, Handoff, Instructions, KnowledgeTab, Versions, VoiceTab } from '@/components/agents/tabs'
 import { buttonVariants } from '@/components/ui/button'
 import { Panel } from '@/components/workspace/primitives'
 import { SameBusiness } from '@/components/workspace/same-business'
 import { TestCall } from '@/components/workspace/test-call'
 import { changedSections } from '@/lib/agents/config'
+import { channelAgent } from '@/lib/agents/channels'
+import { listItems } from '@/lib/agents/knowledge'
 import { getAgent, listVoices } from '@/lib/agents/queries'
+import { pool } from '@/lib/db'
+import { workingHours } from '@/lib/db/queries'
 import { can } from '@/lib/permissions'
+import { listMembers } from '@/lib/team'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 
-const tabs = { basics: 'Basics', voice: 'Voice and personality', instructions: 'Instructions and rules', test: 'Test', versions: 'Versions' }
+const tabs = { basics: 'Basics', voice: 'Voice and personality', instructions: 'Instructions and rules', knowledge: 'Knowledge', capabilities: 'Booking and questions', handoff: 'Handoff', channels: 'Channels', test: 'Test', versions: 'Versions' }
 
 export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; use?: string }> }) {
-  const { role, id: org } = await requireWorkspace()
+  const { role, id: org, organizations } = await requireWorkspace()
   const found = await getAgent(org, Number((await params).id))
   if (!found) notFound()
   const { agent, versions, live } = found
@@ -33,7 +38,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       <Link href="/app/agents" className="text-sm text-primary hover:underline">
         ← All AI employees
       </Link>
-      <AgentHeader org={org} agent={agent} live={live} publishes={can(role, 'agents.publish')} deletes={can(role, 'data.delete')} />
+      <AgentHeader copyTo={can(role, 'callers.edit') ? organizations.filter((o) => o.id !== org && can(o.role, 'callers.edit')) : []} org={org} agent={agent} live={live} publishes={can(role, 'agents.publish')} deletes={can(role, 'data.delete')} />
       <nav aria-label="Settings" className="flex gap-2 overflow-x-auto pb-1">
         {Object.entries(tabs).map(([key, label]) => (
           <Link key={key} href={`/app/agents/${agent.id}?tab=${key}`} scroll={false} aria-current={key === tab ? 'page' : undefined} className={cn(buttonVariants({ variant: key === tab ? 'default' : 'outline', size: 'sm' }))}>
@@ -44,6 +49,10 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       {tab === 'basics' && <Basics {...shown} />}
       {tab === 'voice' && <VoiceTab {...shown} voices={await listVoices()} />}
       {tab === 'instructions' && <Instructions {...shown} />}
+      {tab === 'knowledge' && <KnowledgeTab {...shown} items={await listItems(pool, org)} />}
+      {tab === 'capabilities' && <Capabilities {...shown} hours={await workingHours(org)} />}
+      {tab === 'handoff' && <Handoff {...shown} team={await listMembers(org)} />}
+      {tab === 'channels' && <Channels {...shown} publishes={can(role, 'agents.publish')} chosen={(await channelAgent(pool, org, 'browser')) === agent.id} />}
       {tab === 'versions' && <Versions {...shown} versions={versions} />}
       {tab === 'test' && (
         <Panel

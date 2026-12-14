@@ -91,6 +91,8 @@ export type VoiceEvent = {
   seconds: number
   lines: TranscriptLine[]
   slot: string | null
+  handoff?: string
+  handoffAt?: string | null
   metrics?: unknown
 }
 
@@ -145,6 +147,8 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         transcript: event.lines,
         endedAt: new Date(),
         metrics: timings(event.metrics),
+        handoffReason: (event.handoff ?? '').slice(0, 200),
+        handoffAt: event.handoff && event.handoffAt ? new Date(event.handoffAt) : null,
         processing: worthSummarising ? 'pending' : 'done',
         ...(worthSummarising
           ? {}
@@ -186,6 +190,9 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
           target: [jobs.kind, jobs.callId],
           set: { status: 'queued', attempts: sql`${jobs.attempts} + 1`, runAfter: sql`now()`, payload: sql`excluded.payload`, lastError: '', finishedAt: null },
         })
+    // Once for each call, however often its report arrives.
+    if (saved.length && event.handoff && !business?.deleting)
+      await tx.insert(jobs).values({ kind: 'handoff_mail', workspaceId: event.workspaceId, callId: event.callId }).onConflictDoNothing()
   })
   kickJobs()
   return 200

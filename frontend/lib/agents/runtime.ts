@@ -2,11 +2,12 @@ import 'server-only'
 import { and, eq, gte, ne } from 'drizzle-orm'
 import { statusFor } from '@/lib/call-state'
 import { createCall } from '@/lib/calls'
-import { db } from '@/lib/db'
+import { db, pool } from '@/lib/db'
 import { agentVersions, aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { log } from '@/lib/log'
 import { can } from '@/lib/permissions'
 import { voice } from '@/lib/voice'
+import { withKnowledge } from './knowledge'
 
 export type StartCall = {
   workspaceId: number
@@ -47,7 +48,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
     if (lead) return refused(409, 'A draft cannot call a lead. Publish it first.')
   } else if (!version) return refused(409, 'Publish this AI employee before using it.')
   else if (lead && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
-  const config = use === 'draft' ? agent.draft : version!.config
+  const config = use === 'draft' ? await withKnowledge(pool, workspaceId, agent.draft) : version!.config
 
   const [business] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
   const booked = await db

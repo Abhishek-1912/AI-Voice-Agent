@@ -1,13 +1,17 @@
 // What each tab of an AI employee shows. One function per tab.
-import { restoreVersionAction, saveDraftAction } from '@/app/actions/agents'
+import Link from 'next/link'
+import { channelAction, restoreVersionAction, saveDraftAction } from '@/app/actions/agents'
 import { ConfirmButton } from '@/components/agents/confirm-button'
+import { LeadQuestions } from '@/components/agents/lead-questions'
 import { StudioForm } from '@/components/agents/studio-form'
 import { TextArea } from '@/components/agents/text-area'
+import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field } from '@/components/workspace/form-fields'
 import { OrgField } from '@/components/workspace/org-field'
 import { Badge, Panel } from '@/components/workspace/primitives'
-import { agentLanguages, changedSections, sections } from '@/lib/agents/config'
+import { agentLanguages, changedSections, MAX_KNOWLEDGE, sections } from '@/lib/agents/config'
+import { kinds, type Item } from '@/lib/agents/knowledge'
 import type { Agent, Version, Voice } from '@/lib/agents/queries'
 import { formatIST } from '@/lib/db/queries'
 
@@ -74,9 +78,133 @@ export function Instructions({ org, agent, edit }: Tab) {
         <TextArea label="What should it do?" name="instructions" rows={7} maxLength={4000} required defaultValue={draft.instructions} />
         <TextArea label="Always" name="always" maxLength={4100} defaultValue={draft.rules.always.join('\n')} hint="One rule on each line, up to 20." />
         <TextArea label="Never" name="never" maxLength={4100} defaultValue={draft.rules.never.join('\n')} hint="One rule on each line, up to 20." />
-        <Field label="Details to collect, separated by commas" name="collect" maxLength={2000} defaultValue={draft.fields.map((f) => f.label).join(', ')} className="md:col-span-2" />
         <Field label="Longest call, in minutes (1 to 10)" name="minutes" type="number" min={1} max={10} step="any" required defaultValue={draft.maxCallSeconds / 60} />
       </StudioForm>
+    </Panel>
+  )
+}
+
+export function Capabilities({ org, agent, edit, hours }: Tab & { hours: string }) {
+  const { draft } = agent
+  return (
+    <Panel title="Booking and lead questions">
+      <StudioForm action={saveDraftAction} org={org} id={agent.id} section="capabilities" revision={agent.draftRevision} edit={edit}>
+        <label className="flex items-start gap-3 text-sm md:col-span-2">
+          <input type="checkbox" name="booking" defaultChecked={draft.capabilities.booking} className="mt-1 size-4" />
+          <span>
+            <span className="font-medium">Books appointments</span>
+            <span className="block text-muted-foreground">
+              {`Offers free times in your working hours, ${hours}. `}
+              <Link href="/app/business" className="text-primary hover:underline">
+                Change them in Business info
+              </Link>
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3 text-sm md:col-span-2">
+          <input type="checkbox" name="qualification" defaultChecked={draft.capabilities.qualification} className="mt-1 size-4" />
+          <span>
+            <span className="font-medium">Marks qualified leads</span>
+            <span className="block text-muted-foreground">Needs at least one required question.</span>
+          </span>
+        </label>
+        <LeadQuestions fields={draft.fields} edit={edit} />
+      </StudioForm>
+    </Panel>
+  )
+}
+
+export function Handoff({ org, agent, edit, team }: Tab & { team: { userId: string; name: string; email: string }[] }) {
+  const { handoff } = agent.draft
+  const chosen = team.some((m) => m.userId === handoff.notifyUserId) ? handoff.notifyUserId! : ''
+  return (
+    <Panel title="Handing over to a person">
+      <p className="px-5 pt-5 text-sm text-muted-foreground">
+        A call cannot be transferred yet, because there are no phone calls. The request is noted on the call and someone is emailed to call back.
+      </p>
+      <StudioForm action={saveDraftAction} org={org} id={agent.id} section="handoff" revision={agent.draftRevision} edit={edit}>
+        <label className="flex items-center gap-3 text-sm md:col-span-2">
+          <input type="checkbox" name="enabled" defaultChecked={handoff.enabled} className="size-4" />
+          <span className="font-medium">Hand over to a person</span>
+        </label>
+        <label className="flex items-center gap-3 text-sm md:col-span-2">
+          <input type="checkbox" name="onRequest" defaultChecked={handoff.onRequest} className="size-4" />
+          When the caller asks for a person
+        </label>
+        <TextArea label="Also when the caller talks about" name="topics" rows={3} maxLength={4100} defaultValue={handoff.topics.join('\n')} hint="One word or phrase on each line, in each script callers may use: refund, रिफंड." />
+        <TextArea label="What to say" name="message" rows={2} maxLength={400} defaultValue={handoff.message} hint="Left empty, it says someone from the team will call back." />
+        <Choice label="Who is emailed" name="notify" value={chosen} choices={[['', 'The owners'], ...team.map((m): [string, string] => [m.userId, `${m.name} (${m.email})`])]} />
+      </StudioForm>
+    </Panel>
+  )
+}
+
+export function Channels({ org, agent, publishes, chosen }: Tab & { publishes: boolean; chosen: boolean }) {
+  return (
+    <Panel title="Channels">
+      <div className="flex flex-col items-start gap-4 p-5 text-sm">
+        <div>
+          <p className="font-medium">Browser calls</p>
+          <p className="text-muted-foreground">
+            {chosen ? "Comes first on a lead's call page." : "Not the first choice on a lead's call page. Choosing it replaces any other."}
+            {agent.status !== 'published' && ' It is offered there once it is live.'}
+          </p>
+        </div>
+        {publishes && agent.status !== 'archived' && (
+          <ActionForm action={channelAction} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="id" value={agent.id} />
+            <input type="hidden" name="channel" value="browser" />
+            <input type="hidden" name="use" value={chosen ? '0' : '1'} />
+            <OrgField id={org} />
+            <Button type="submit" variant="outline">
+              {chosen ? 'Stop using it first' : 'Use it first for browser calls'}
+            </Button>
+          </ActionForm>
+        )}
+        <div>
+          <p className="font-medium">Phone calls</p>
+          <p className="text-muted-foreground">Not available yet.</p>
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
+export function KnowledgeTab({ org, agent, edit, items }: Tab & { items: Item[] }) {
+  const chosen = new Set(agent.draft.knowledgeIds)
+  const used = agent.draft.knowledge.reduce((sum, k) => sum + k.title.length + k.content.length, 0)
+  return (
+    <Panel title="Knowledge">
+      <div className="flex flex-col gap-2 px-5 pt-5 text-sm text-muted-foreground">
+        <p>
+          Tick what this employee should know.{' '}
+          <Link href="/app/knowledge" className="text-primary hover:underline">
+            Add or edit items in the library
+          </Link>
+          .
+        </p>
+        <p>{`Used: ${used} of ${MAX_KNOWLEDGE} characters.`}</p>
+        {used > MAX_KNOWLEDGE && (
+          <p role="alert" className="text-destructive">
+            Too long to publish. Untick something, or shorten an item in the library.
+          </p>
+        )}
+      </div>
+      {!items.length ? (
+        <p className="p-5 text-sm">The library is empty.</p>
+      ) : (
+        <StudioForm action={saveDraftAction} org={org} id={agent.id} section="knowledge" revision={agent.draftRevision} edit={edit}>
+          {items.map((item) => (
+            <label key={item.id} className="flex items-start gap-3 text-sm md:col-span-2">
+              <input type="checkbox" name={`k${item.id}`} defaultChecked={chosen.has(item.id)} className="mt-1 size-4" />
+              <span className="min-w-0">
+                <span className="font-medium break-words">{item.title}</span>
+                <span className="block text-xs text-muted-foreground">{`${kinds[item.kind]} · ${item.title.length + item.content.length} characters`}</span>
+              </span>
+            </label>
+          ))}
+        </StudioForm>
+      )}
     </Panel>
   )
 }

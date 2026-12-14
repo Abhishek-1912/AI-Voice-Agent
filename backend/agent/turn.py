@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import rules
 import slots
+from agent import handoff
 from logs import event
 
 
@@ -24,8 +25,18 @@ class Ask:
 
 
 def decide_turn(history, state, spec, now, complete):
-    """state belongs to the call (slot, booked, hours, refused, others, offered) and is updated here."""
+    """state belongs to the call (slot, booked, hours, refused, others, offered, handoff) and is updated here."""
     offered, state["offered"] = state.get("offered", False), False
+    said = []  # everything the caller said since we last spoke
+    for message in reversed(history):
+        if message["role"] != "user":
+            break
+        said.append(message["content"])
+    # Asking for a person comes before anything else, a time being checked included.
+    why = spec.handoff.enabled and said and handoff.reason(said, spec.handoff)
+    if why and (why == handoff.ASKED or not state.get("handoff")):
+        state["handoff"] = state.get("handoff") or why
+        return Say(spec.handoff.message or handoff.PROMISE[spec.language_code])
     if not spec.capabilities.booking:
         return Ask()
     language = spec.language_code

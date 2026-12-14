@@ -1,5 +1,6 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import type { AgentConfig } from '@/lib/agents/config'
 import { db } from '@/lib/db'
 import { agentVersions, aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { JobError, type Job } from '@/lib/jobs'
@@ -34,30 +35,48 @@ async function book(call: Call, slot: Date | null) {
   return booked ? 'Added to Appointments. ' : 'That time was taken by another booking, so call this person back. '
 }
 
-/** The details to pick out of this call: those of the version it ran with, else the caller's current ones. */
-async function detailsOf(call: Call) {
-  if (call.agentVersionId) {
-    const [version] = await db.select({ config: agentVersions.config }).from(agentVersions).where(eq(agentVersions.id, call.agentVersionId))
-    if (version) return version.config.fields.map((f) => f.label).join(', ')
+/** The settings of the version this call ran with, when it ran a published one. */
+async function settingsOf(call: Call) {
+  if (!call.agentVersionId) return undefined
+  const [version] = await db.select({ config: agentVersions.config }).from(agentVersions).where(eq(agentVersions.id, call.agentVersionId))
+  return version?.config
+}
+
+/** The details to pick out of this call: those of its version, else the caller's current ones. */
+async function detailsOf(call: Call, config?: AgentConfig) {
+  if (config) {
+    const labels = config.fields.map((f) => f.label)
+    // A comma inside a question must not make it two.
+    return labels.join(labels.some((l) => l.includes(',')) ? '; ' : ', ')
   }
   const [caller] = call.aiCallerId ? await db.select({ collect: aiCallers.collect }).from(aiCallers).where(eq(aiCallers.id, call.aiCallerId)) : []
   return caller?.collect ?? ''
 }
 
-async function summarise(call: Call): Promise<Summary> {
-  if (!call.transcript.some((line) => line.speaker === 'Caller'))
-    return { outcome: 'No conversation', summary: 'Nothing was said on this call.', fields: [] }
-  const response = await voice('/live/summary', { method: 'POST', body: { transcript: call.transcript, collect: await detailsOf(call) } }).catch(
+const spoke = (call: Call) => call.transcript.some((line) => line.speaker === 'Caller')
+
+async function summarise(call: Call, config?: AgentConfig): Promise<Summary> {
+  if (!spoke(call)) return { outcome: 'No conversation', summary: 'Nothing was said on this call.', fields: [] }
+  const response = await voice('/live/summary', { method: 'POST', body: { transcript: call.transcript, collect: await detailsOf(call, config) } }).catch(
     () => null,
   )
   if (!response?.ok) throw new JobError(`summary service ${response ? `answered ${response.status}` : 'could not be reached'}`)
   return response.json()
 }
 
-async function save(job: Job, result: Summary, booking: string) {
+/** Whether every required question was answered; null when this call does not decide that. */
+function qualifies(call: Call, result: Summary, config?: AgentConfig) {
+  if (!config?.capabilities.qualification || !spoke(call)) return null
+  // Compared without punctuation or case, which a model changes. The voice service returns at most 80 characters.
+  const name = (label: string) => label.slice(0, 80).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
+  const answered = new Set(result.fields.filter((f) => f.value.trim()).map((f) => name(f.label)))
+  return config.fields.filter((f) => f.required).every((f) => answered.has(name(f.label)))
+}
+
+async function save(job: Job, result: Summary, booking: string, qualified: boolean | null = null) {
   await db
     .update(calls)
-    .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done' })
+    .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done', qualified })
     .where(mine(job))
 }
 
@@ -72,7 +91,9 @@ export async function postCall(job: Job) {
     .set({ processing: 'running', processingAttempts: job.attempts, processingAt: sql`now()` })
     .where(mine(job))
   const booking = await book(call, slotOf(job))
-  const result = await summarise(call)
+  const config = await settingsOf(call)
+  const result = await summarise(call, config)
+  const qualified = qualifies(call, result, config)
 
   const said = result.fields.find((f) => /name/i.test(f.label))?.value
   if (said && !call.leadId)
@@ -87,7 +108,13 @@ export async function postCall(job: Job) {
       .update(leads)
       .set({ lastActivity: `Test call · ${result.outcome}`, updatedAt: sql`now()` })
       .where(and(eq(leads.id, call.leadId), eq(leads.workspaceId, call.workspaceId)))
-  await save(job, result, booking)
+  // Forwards only, and never for someone who asked not to be contacted.
+  if (qualified && call.leadId)
+    await db
+      .update(leads)
+      .set({ stage: 'Qualified' })
+      .where(and(eq(leads.id, call.leadId), eq(leads.workspaceId, call.workspaceId), inArray(leads.stage, ['New', 'Contacted'])))
+  await save(job, result, booking, qualified)
 }
 
 /** After the last try: the call is shown without a summary. `jobs:retry` tries again. */
