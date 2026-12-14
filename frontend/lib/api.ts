@@ -15,6 +15,7 @@ export function deleteRoute(remove: (workspaceId: number, id: number) => Promise
     const result = await remove(workspace.id, id)
     if (result === 'missing') return fail('Not found', 404)
     if (result === 'busy') return fail('A call is still running. End it first.', 409)
+    if (result === 'not-archived') return fail('Archive it first.', 409)
     return Response.json({ deleted: true })
   }
 }

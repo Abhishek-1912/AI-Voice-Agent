@@ -151,11 +151,58 @@ export function parseConfig(value: unknown): ParsedConfig {
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, config }
 }
 
+/**
+ * A list of details typed on one line, as fields. A detail that was there before keeps how it is asked.
+ * Past the limit, the rest are kept together in the last field rather than dropped.
+ */
+export function detailsToFields(text: string, existing: AgentConfig['fields']): AgentConfig['fields'] {
+  const labels = text.split(',').map((d) => d.trim()).filter(Boolean)
+  if (labels.length > MAX_FIELDS) labels.splice(MAX_FIELDS - 1, Infinity, labels.slice(MAX_FIELDS - 1).join(','))
+  const before = new Map(existing.map((f) => [f.label, f]))
+  const used = new Set(existing.map((f) => f.key))
+  let n = 0
+  return labels.map((label) => {
+    const kept = before.get(label)
+    if (kept) {
+      before.delete(label)
+      return kept
+    }
+    while (used.has(`f${++n}`));
+    return { key: `f${n}`, label, ask: '', required: false }
+  })
+}
+
+type Section = [label: string, value: (c: AgentConfig) => unknown, shown: (c: AgentConfig) => string]
+const same = (label: string, value: (c: AgentConfig) => string): Section => [label, value, value]
+
+/** The settings as the screens name and show them. */
+export const sections: Section[] = [
+  same('Name', (c) => c.name),
+  same('Role', (c) => c.role),
+  same('Language', (c) => c.language),
+  ['Voice', (c) => [c.voice.voice, c.voice.pace], (c) => `${c.voice.voice || 'Usual voice'}, speed ${c.voice.pace}`],
+  same('First sentence', (c) => c.greeting),
+  ['Tone and manner', (c) => c.personality, (c) => [c.personality.tone, c.personality.formality, c.personality.notes].filter(Boolean).join(' · ')],
+  same('Instructions', (c) => c.instructions),
+  ['Always', (c) => c.rules.always, (c) => c.rules.always.join('\n')],
+  ['Never', (c) => c.rules.never, (c) => c.rules.never.join('\n')],
+  ['Details to collect', (c) => c.fields, (c) => c.fields.map((f) => f.label).join(', ')],
+  ['Longest call', (c) => c.maxCallSeconds, (c) => `${c.maxCallSeconds / 60} minutes`],
+  ['Knowledge', (c) => [c.knowledge, c.knowledgeIds], (c) => c.knowledge.map((k) => k.title).join(', ')],
+  ['Booking and lead questions', (c) => c.capabilities, (c) => (c.capabilities.booking ? 'Books appointments' : 'No booking')],
+  ['Handoff', (c) => c.handoff, (c) => (c.handoff.enabled ? 'On' : 'Off')],
+]
+
+// Text saved by the earlier form ends lines with "\r\n". That alone is not a change.
+const comparable = (value: unknown) => JSON.stringify(value).replaceAll('\\r\\n', '\\n')
+
+/** The parts that differ, by the names the screens use. Every screen decides "unpublished changes" with this. */
+export function changedSections(before: AgentConfig, after: AgentConfig) {
+  return sections.filter(([, value]) => comparable(value(before)) !== comparable(value(after))).map(([label]) => label)
+}
+
 /** The old form's columns as settings that make a call behave exactly as it did. */
 export function configFromCaller(caller: { name: string; language: string; greeting: string; instructions: string; collect: string }): AgentConfig {
-  const details = caller.collect.split(',').map((d) => d.trim()).filter(Boolean)
-  // More than the limit: the last entry keeps the rest, so nothing is lost.
-  if (details.length > MAX_FIELDS) details.splice(MAX_FIELDS - 1, Infinity, details.slice(MAX_FIELDS - 1).join(','))
   return {
     schema: 1,
     name: caller.name,
@@ -168,7 +215,7 @@ export function configFromCaller(caller: { name: string; language: string; greet
     rules: { always: [], never: [] },
     knowledge: [],
     knowledgeIds: [],
-    fields: details.map((label, i) => ({ key: `f${i + 1}`, label, ask: '', required: false })),
+    fields: detailsToFields(caller.collect, []),
     capabilities: { booking: true, qualification: false },
     handoff: { enabled: false, onRequest: false, topics: [], message: '', notifyUserId: null },
     maxCallSeconds: 600,

@@ -36,7 +36,7 @@ export default async function AppointmentsPage() {
       <SameBusiness id={workspace.id} />
       <PageHeader
         title="Appointments"
-        description={`Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.${hours.closedDays ? ` Closed: ${closedDayNames(hours.closedDays).join(', ')}.` : ''}`}
+        description={`Times your AI employees took. They will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.${hours.closedDays ? ` Closed: ${closedDayNames(hours.closedDays).join(', ')}.` : ''}`}
       />
       <Panel title="Add an appointment">
         <AppointmentForm org={workspace.id} />

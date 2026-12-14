@@ -124,12 +124,12 @@ class Saying(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def build_services(language, prompt):
+def build_services(language, prompt, voice):
     """Speech to text, the model, text to speech and voice detection. Tests replace these."""
     return (
         providers.load("stt").service(language),
         providers.load("llm").service(prompt),
-        providers.load("tts").service(language),
+        providers.load("tts").service(language, voice.voice, voice.pace),
         SileroVADAnalyzer(),
     )
 
@@ -142,7 +142,7 @@ async def run_call(connection, call, spec, business, context, max_seconds):
         webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
     )
-    stt, llm, tts, vad = build_services(language, compose(spec, business, context, datetime.now(rules.IST)))
+    stt, llm, tts, vad = build_services(language, compose(spec, business, context, datetime.now(rules.IST)), spec.voice)
     user, assistant = LLMContextAggregatorPair(
         LLMContext(),
         user_params=LLMUserAggregatorParams(

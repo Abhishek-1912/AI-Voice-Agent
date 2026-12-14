@@ -89,7 +89,9 @@ def summarize(request, complete):
     return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": [{"label": "Name", "value": "Ravi"}]}
 
 
-def services(language, prompt):
+def services(language, prompt, voice):
+    with open(lifecycle.DATA / "voice.log", "a", encoding="utf-8") as log:
+        log.write(f"{voice.voice} {voice.pace}\n")
     with open(lifecycle.DATA / "prompts.log", "a", encoding="utf-8") as log:
         log.write(prompt.replace("\n", " ") + "\n")
     return Hears(), Thinks(), Speaks(), None

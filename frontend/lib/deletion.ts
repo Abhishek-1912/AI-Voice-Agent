@@ -5,7 +5,7 @@ import { aiCallers, appointments, calls, leads, pendingDeletions } from '@/lib/d
 import { activeStates } from '@/lib/call-state'
 import { voice } from '@/lib/voice'
 
-export type Deleted = 'deleted' | 'missing' | 'busy'
+export type Deleted = 'deleted' | 'missing' | 'busy' | 'not-archived'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 const running = (state: string | null) => (activeStates as readonly string[]).includes(state ?? '')
@@ -110,12 +110,13 @@ export async function deleteLead(workspaceId: number, id: number) {
   )
 }
 
-/** Past calls keep the AI caller's name; only its settings are removed. */
+/** Past calls keep the AI employee's name; only its settings are removed. Only an archived one can be removed. */
 export async function deleteAiCaller(workspaceId: number, id: number) {
   return db.transaction(async (tx): Promise<Deleted> => {
     const mine = and(eq(aiCallers.id, id), eq(aiCallers.workspaceId, workspaceId))
     const [caller] = await tx.select().from(aiCallers).where(mine).for('update')
     if (!caller) return 'missing'
+    if (caller.status !== 'archived') return 'not-archived'
     const live = await tx
       .select({ id: calls.id })
       .from(calls)

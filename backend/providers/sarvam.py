@@ -5,7 +5,7 @@ import urllib.request
 
 from pipecat.services.sarvam.llm import SarvamLLMService
 from pipecat.services.sarvam.stt import SarvamSTTService
-from pipecat.services.sarvam.tts import SarvamTTSService
+from pipecat.services.sarvam.tts import SarvamTTSService, SarvamTTSSpeakerV3
 from pipecat.transcriptions.language import Language
 
 from config import TLS, read_env
@@ -44,10 +44,22 @@ class SarvamSTT(Sarvam, STTProvider):
 
 
 class SarvamTTS(Sarvam, TTSProvider):
-    def service(self, language):
-        model = read_env("SARVAM_TTS_MODEL") or "bulbul:v3"
-        voice = read_env("SARVAM_TTS_VOICE") or "priya"
-        return SarvamTTSService(api_key=api_key(), settings=SarvamTTSService.Settings(model=model, voice=voice, language=LANGUAGES[language]))
+    @property
+    def model(self):
+        return read_env("SARVAM_TTS_MODEL") or "bulbul:v3"
+
+    @property
+    def default_voice(self):
+        return read_env("SARVAM_TTS_VOICE") or "priya"
+
+    @property
+    def voices(self):
+        # The names listed are those of bulbul:v3. Another model has its own, so none are offered for it.
+        return {v.value: v.value.capitalize() for v in SarvamTTSSpeakerV3} if self.model == "bulbul:v3" else {}
+
+    def service(self, language, voice=None, pace=None):
+        settings = SarvamTTSService.Settings(model=self.model, voice=self.pick(voice), language=LANGUAGES[language], pace=pace or 1.0)
+        return SarvamTTSService(api_key=api_key(), settings=settings)
 
 
 class SarvamLLM(Sarvam, LLMProvider):

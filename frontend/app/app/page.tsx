@@ -10,14 +10,15 @@ import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function OverviewPage() {
   const workspace = await requireWorkspace()
-  const [callers, leads, calls] = await Promise.all([getAiCallers(), getLeads(), getCalls()])
+  const [all, leads, calls] = await Promise.all([getAiCallers(), getLeads(), getCalls()])
+  const callers = all.filter((c) => c.status !== 'archived')
 
   const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
   const kpis = [
     { label: 'Calls', value: String(calls.length), note: 'All saved calls, tests included' },
     { label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
     { label: 'Leads', value: String(leads.length), note: 'In your list' },
-    { label: 'AI callers', value: String(callers.length), note: 'Saved' },
+    { label: 'AI employees', value: String(callers.length), note: 'Saved' },
   ]
   const cost = calls.reduce((sum, c) => sum + c.cost, 0)
 
@@ -29,7 +30,7 @@ export default async function OverviewPage() {
 
   const checklist = [
     { label: 'Create your account', done: true },
-    { label: 'Create an AI caller', done: callers.length > 0 },
+    { label: 'Create an AI employee', done: callers.length > 0 },
     { label: 'Make a test call', done: calls.length > 0 },
     { label: 'Add your first lead', done: leads.length > 0 },
     { label: 'Get a phone number (not available yet)', done: false },
@@ -47,7 +48,7 @@ export default async function OverviewPage() {
               Add lead
             </Link>
             <Link href="/app/agents" className={cn(buttonVariants({ size: 'lg' }))}>
-              Create AI caller
+              AI employees
             </Link>
           </>
         }
@@ -142,7 +143,7 @@ export default async function OverviewPage() {
             ))}
           </ul>
         </Panel>
-        <Panel title="AI callers">
+        <Panel title="AI employees">
           {callers.length === 0 && <p className="p-5 text-sm text-muted-foreground">None yet.</p>}
           <ul className="divide-y divide-border">
             {callers.map((c) => (

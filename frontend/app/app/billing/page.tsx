@@ -36,14 +36,14 @@ export default async function BillingPage() {
   return (
     <>
       <SameBusiness id={workspace.id} />
-      <PageHeader title="Billing" description="Minutes your AI callers used. Online payment is not built yet." />
+      <PageHeader title="Billing" description="Minutes your AI employees used. Online payment is not built yet." />
       <Panel title={`This month: ${monthName(current)}`}>
         <p className="px-5 pt-5 text-4xl font-semibold">{minutes(now.seconds)} min</p>
         <p className="px-5 pb-5 text-sm text-muted-foreground">
           {now.calls} calls. Test calls in the browser are counted too.
         </p>
       </Panel>
-      <Panel title="This month by AI caller">{rows(callers.map((c) => ({ label: c.agent, ...c })))}</Panel>
+      <Panel title="This month by AI employee">{rows(callers.map((c) => ({ label: c.agent, ...c })))}</Panel>
       <Panel title="By month">{rows(months.map((m) => ({ label: monthName(m.month), ...m })))}</Panel>
     </>
   )

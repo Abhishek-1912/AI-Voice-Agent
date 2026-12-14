@@ -124,11 +124,11 @@ describe('what each role may do', { timeout: 200_000 }, () => {
     await t.submit(await formWith('/app/leads', admin, 'type="file"'), member, { file: csv })
     assert.equal(await count(`select count(*)::int from leads where name = 'Imported'`), 0)
     await t.submit(await formWith('/app/business', admin, 'name="fees"'), member, { fees: 'changed by member' })
-    await t.submit(await formWith('/app/agents', admin, 'alpha caller'), member, { name: 'changed by member' })
+    await t.submit(await formWith(`/app/agents/${a.callerId}`, admin, 'name="description"'), member, { name: 'changed by member' })
     await t.submit(await formWith('/app/team', admin, 'name="email"'), member, { email: 'friend@example.test', role: 'member' })
     await t.submit(await formWith('/app/team', a, admin.userId, 'Remove'), member)
     assert.notEqual((await t.one('select fees from workspaces where id = $1', [a.id])).fees, 'changed by member')
-    assert.equal((await t.one('select name from ai_callers where id = $1', [a.callerId])).name, 'alpha caller')
+    assert.equal((await t.one('select draft from ai_callers where id = $1', [a.callerId])).draft.name, 'alpha caller')
     assert.equal(await count(`select count(*)::int from invitations where email = 'friend@example.test'`), 0)
     assert.equal(await roleOf(a, admin), 'admin')
     const { key } = await t.one('select webhook_key as key from workspaces where id = $1', [a.id])
@@ -302,7 +302,7 @@ describe('a save goes to the business shown on the page, or nowhere', { timeout:
   const state = () =>
     both2(`select
       (select fees from workspaces where id = $1) as fees,
-      (select name from ai_callers where workspace_id = $1 order by id limit 1) as caller,
+      (select draft ->> 'name' from ai_callers where workspace_id = $1 order by id limit 1) as caller,
       (select count(*)::int from ai_callers where workspace_id = $1) as callers,
       (select count(*)::int from appointments where workspace_id = $1) as appointments,
       (select count(*)::int from leads where workspace_id = $1) as leads,
@@ -312,7 +312,7 @@ describe('a save goes to the business shown on the page, or nowhere', { timeout:
   const csv = () => new File(['name,phone\nImported,9876500009'], 'leads.csv', { type: 'text/csv' })
   const cases = [
     ['business info', '/app/business', ['name="fees"'], () => ({ fees: 'from the old tab' })],
-    ['an AI caller', '/app/agents', ['theta caller'], () => ({ name: 'renamed from the old tab' })],
+    ['an AI employee', () => `/app/agents/${first.callerId}`, ['name="description"'], () => ({ name: 'renamed from the old tab' })],
     ['an appointment', '/app/appointments', ['name="startsAt"'], () => ({ name: 'Old tab', startsAt: '2027-03-03T11:00' })],
     ['imported leads', '/app/leads', ['type="file"'], () => ({ file: csv() })],
     ['an invitation', '/app/team', ['name="email"'], () => ({ email: 'from-old-tab@example.test', role: 'member' })],
@@ -321,7 +321,7 @@ describe('a save goes to the business shown on the page, or nowhere', { timeout:
 
   for (const [what, page, parts, changes] of cases) {
     test(`an old tab cannot change ${what}`, async () => {
-      const form = await formWith(page, oldTab, ...parts)
+      const form = await formWith(typeof page === 'function' ? page() : page, oldTab, ...parts)
       const before = await state()
       const answer = await t.submit(form, switched, changes())
       assert.deepEqual(await state(), before)

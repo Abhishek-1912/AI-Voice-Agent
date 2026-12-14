@@ -209,6 +209,12 @@ async def ready():
     }
 
 
+@live.get("/voices")
+async def voices():
+    speech = providers.load("tts")
+    return {"provider": speech.name, "voices": [{"id": key, "name": name} for key, name in speech.voices.items()]}
+
+
 class Offer(BaseModel):
     sdp: str = Field(max_length=100_000)
     type: str

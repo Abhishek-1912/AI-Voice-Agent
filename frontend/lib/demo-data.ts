@@ -128,39 +128,6 @@ export type Lead = {
 }
 
 
-export const agents = [
-  {
-    id: 'AG-01',
-    name: 'Priya — Site Visit Booker',
-    direction: 'Outbound',
-    languages: ['Hindi', 'Hinglish', 'English', 'Marathi', 'Telugu'],
-    version: 'v7',
-    status: 'Published',
-    callsToday: 284,
-    qaScore: 92,
-  },
-  {
-    id: 'AG-02',
-    name: 'Arjun — Inbound Desk',
-    direction: 'Inbound',
-    languages: ['English', 'Tamil', 'Punjabi', 'Hindi'],
-    version: 'v3',
-    status: 'Published',
-    callsToday: 97,
-    qaScore: 88,
-  },
-  {
-    id: 'AG-03',
-    name: 'Meera — Customer Care',
-    direction: 'Both',
-    languages: ['English', 'Hindi', 'Kannada'],
-    version: 'v2 draft',
-    status: 'Draft',
-    callsToday: 0,
-    qaScore: 81,
-  },
-]
-
 export const funnel = [
   { label: 'Leads', value: 2100 },
   { label: 'Connected', value: 867 },

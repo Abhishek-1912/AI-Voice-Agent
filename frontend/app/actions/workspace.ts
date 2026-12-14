@@ -2,13 +2,10 @@
 
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { configFromCaller } from '@/lib/agents/config'
-import { createAgent, publish, saveAndPublish } from '@/lib/agents/lifecycle'
-import { db, pool } from '@/lib/db'
+import { db } from '@/lib/db'
 import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
-import { callerLanguages } from '@/lib/templates'
 import { indianMobile, readLeads } from '@/lib/leads-import'
 import { log } from '@/lib/log'
 import { can } from '@/lib/permissions'
@@ -196,38 +193,6 @@ export async function logCall(_prev: FormState, form: FormData): Promise<FormSta
   revalidatePath('/app/calls')
   revalidatePath('/app')
   return { ok: true, message: 'Call logged' }
-}
-
-export async function saveAiCaller(_prev: FormState, form: FormData): Promise<FormState> {
-  const workspace = await workspaceFor(form)
-  if (!workspace) return switched
-  if (!can(workspace.role, 'callers.edit')) return forbidden
-  try {
-    const id = Number(text(form, 'id', 12) || '0')
-    if (!Number.isInteger(id) || id < 0) throw new Error('Invalid AI caller')
-    const values = {
-      name: text(form, 'name', 120, true),
-      language: oneOf(text(form, 'language', 20, true), callerLanguages, 'language'),
-      greeting: text(form, 'greeting', 400, true),
-      instructions: text(form, 'instructions', 4000, true),
-      collect: text(form, 'collect', 500),
-    }
-    const actor = { workspaceId: workspace.id, userId: workspace.userId, role: workspace.role }
-    const settings = configFromCaller(values)
-    // This form has no separate draft, so saving also publishes. Settings it does not show are kept.
-    const { name, language, greeting, instructions, fields } = settings
-    let saved
-    if (id === 0) {
-      const created = await createAgent(pool, actor, settings)
-      saved = created.ok ? await publish(pool, actor, created.id, 1, '') : created
-    } else saved = await saveAndPublish(pool, actor, id, { name, language, greeting, instructions, fields })
-    if (!saved.ok) return { ok: false, error: saved.error }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
-  }
-  revalidatePath('/app/agents')
-  revalidatePath('/app')
-  return { ok: true, message: 'Saved' }
 }
 
 export async function rotateWebhook(_prev: FormState, form: FormData): Promise<FormState> {
