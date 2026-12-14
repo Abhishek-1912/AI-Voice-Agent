@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { configFromCaller, parseConfig } from '../../lib/agents/config.ts'
+import { changedSections, configFromCaller, detailsToFields, parseConfig } from '../../lib/agents/config.ts'
 
 const sample = () => JSON.parse(readFileSync(new URL('../fixtures/agent-config.json', import.meta.url), 'utf8'))
 const errorsOf = (change) => {
@@ -57,4 +57,24 @@ test('the longest list of details the old form allowed still makes valid setting
   const collect = 'a,'.repeat(250)
   const config = configFromCaller({ name: 'a', language: 'Hindi', greeting: 'g', instructions: 'i', collect })
   assert.equal(parseConfig(config).ok, true)
+})
+
+test('it says which parts differ, in the words of the screens', () => {
+  const before = sample()
+  assert.deepEqual(changedSections(before, structuredClone(before)), [])
+  const after = { ...structuredClone(before), greeting: 'Changed.', instructions: 'Changed.', name: 'New name' }
+  assert.deepEqual(changedSections(before, after), ['Name', 'First sentence', 'Instructions'])
+})
+
+test('editing the list of details keeps how each one is asked', () => {
+  const old = [{ key: 'f1', label: 'Name', ask: 'May I have your name?', required: true }]
+  assert.deepEqual(detailsToFields('City, Name', old), [
+    { key: 'f2', label: 'City', ask: '', required: false },
+    { key: 'f1', label: 'Name', ask: 'May I have your name?', required: true },
+  ])
+})
+
+test('a different kind of line ending is not a change', () => {
+  const before = { ...sample(), instructions: 'One.\r\nTwo.' }
+  assert.deepEqual(changedSections(before, { ...before, instructions: 'One.\nTwo.' }), [])
 })

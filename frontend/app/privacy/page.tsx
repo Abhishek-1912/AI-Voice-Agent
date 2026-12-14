@@ -24,7 +24,7 @@ const sections = (days: number) => [
   },
   {
     heading: 'Deleting',
-    body: 'A business can delete a recording, a call, a contact together with their calls and appointments, or an AI caller at any time.',
+    body: 'A business can delete a recording, a call, a contact together with their calls and appointments, or an AI employee (after archiving it) at any time.',
   },
   {
     heading: 'Deleting a whole business',

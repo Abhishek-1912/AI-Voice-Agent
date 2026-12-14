@@ -77,7 +77,7 @@ async function end(call: Call) {
 
 async function offer(workspaceId: number, role: string, body: Record<string, unknown>) {
   const agentId = Number(body.callerId)
-  if (!Number.isInteger(agentId) || agentId <= 0) return fail('AI caller not found', 404)
+  if (!Number.isInteger(agentId) || agentId <= 0) return fail('AI employee not found', 404)
   let leadId: number | undefined
   if (body.leadId !== undefined) {
     leadId = Number(body.leadId)

@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 
 /** Asks first, then deletes through one of the app's DELETE endpoints. */
-export function DeleteButton({ url, label, confirmText }: { url: string; label: string; confirmText: string }) {
+export function DeleteButton({ url, label, confirmText, to }: { url: string; label: string; confirmText: string; to?: string }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -15,7 +15,8 @@ export function DeleteButton({ url, label, confirmText }: { url: string; label: 
     setPending(true)
     setError('')
     const response = await fetch(url, { method: 'DELETE' }).catch(() => null)
-    if (response?.ok) router.refresh()
+    if (response?.ok && to) router.push(to)
+    else if (response?.ok) router.refresh()
     else setError((await response?.json().catch(() => null))?.error ?? 'Could not delete. Try again.')
     setPending(false)
   }

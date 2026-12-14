@@ -83,6 +83,14 @@ describe('publish, pause and archive', { timeout: 120_000 }, () => {
     assert.equal(await status(), 'paused')
   })
 
+  test('an archived one cannot be edited', async () => {
+    const id = await published()
+    await agents.archive(pool, owner, id)
+    assert.equal((await agents.saveDraft(pool, owner, id, 1, { greeting: 'x' })).status, 'state')
+    const [version] = await versions(id)
+    assert.equal((await agents.restoreVersion(pool, owner, id, version.id, 1)).status, 'state')
+  })
+
   test('one that was never published comes back as a draft', async () => {
     const id = await created()
     await agents.archive(pool, owner, id)
@@ -204,19 +212,5 @@ describe('which settings answer a call', { timeout: 200_000 }, () => {
   test('a shorter maximum length is used', async () => {
     await t.publish(who, { maxCallSeconds: 60 })
     assert.equal((await run(who)).max_seconds, 60)
-  })
-
-  test('the one-form editor publishes what it saves', async () => {
-    const forms = () => t.forms('/app/agents', who)
-    const form = (await forms()).find((f) => f.fields.some(([n, v]) => n === 'id' && v === String(who.callerId)))
-    await t.submit(form, who, { greeting: 'From the form.', language: 'English' })
-    const live = () => t.one('select v.config, v.number from ai_callers a join agent_versions v on v.id = a.published_version_id where a.id = $1', [who.callerId])
-    assert.equal((await live()).config.greeting, 'From the form.')
-    assert.equal((await live()).config.maxCallSeconds, 60) // what the form does not show is kept
-    const blank = (await forms()).find((f) => f.fields.some(([n, v]) => n === 'id' && v === '0'))
-    await t.submit(blank, who, { name: 'Added', greeting: 'Hi.', instructions: 'Be kind', language: 'English' })
-    const added = await t.one(`select status, published_version_id from ai_callers where workspace_id = $1 and name = 'Added'`, [who.id])
-    assert.equal(added.status, 'published')
-    assert.ok(added.published_version_id)
   })
 })

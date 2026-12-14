@@ -134,6 +134,7 @@ describe('deletion and retention', { timeout: 200_000 }, () => {
   test('deleting an AI caller keeps its past calls', async () => {
     const before = await count('select count(*)::int from calls where workspace_id = $1', [b.id])
     const call = await recorded(b)
+    await t.db.query(`update ai_callers set status = 'archived' where id = $1`, [b.callerId])
     assert.equal((await remove(b, `/api/ai-callers/${b.callerId}`)).status, 200)
     assert.equal(await count('select count(*)::int from calls where workspace_id = $1', [b.id]), before + 1)
     assert.equal((await t.one('select ai_caller_id, agent from calls where id = $1', [call.id])).agent, 'beta caller')

@@ -23,7 +23,7 @@ export type Started = { ok: true; callId: number; sdp: string; type: string } | 
 
 const refused = (status: number, error: string): Started => ({ ok: false, status, error })
 
-/** Starts a call with one AI caller, for any channel: picks its settings, the business's facts and the limits. */
+/** Starts a call with one AI employee, for any channel: picks its settings, the business's facts and the limits. */
 export async function startAgentCall(input: StartCall): Promise<Started> {
   const { workspaceId, agentId, use, leadId } = input
   const [found] = await db
@@ -31,7 +31,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
     .from(aiCallers)
     .leftJoin(agentVersions, eq(agentVersions.id, aiCallers.publishedVersionId))
     .where(and(eq(aiCallers.id, agentId), eq(aiCallers.workspaceId, workspaceId)))
-  if (!found) return refused(404, 'AI caller not found')
+  if (!found) return refused(404, 'AI employee not found')
   const { agent, version } = found
 
   let lead: typeof leads.$inferSelect | undefined
@@ -41,12 +41,12 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
     if (lead.consent !== 'Verified' || lead.stage === 'Do Not Contact') return refused(403, 'This lead cannot be called')
   }
 
-  if (agent.status === 'archived') return refused(409, 'This AI caller is archived.')
+  if (agent.status === 'archived') return refused(409, 'This AI employee is archived.')
   if (use === 'draft') {
     if (!can(input.role, 'callers.edit')) return refused(403, 'Only an owner or admin can try a draft.')
     if (lead) return refused(409, 'A draft cannot call a lead. Publish it first.')
-  } else if (!version) return refused(409, 'Publish this AI caller before using it.')
-  else if (lead && agent.status !== 'published') return refused(409, 'This AI caller is paused.')
+  } else if (!version) return refused(409, 'Publish this AI employee before using it.')
+  else if (lead && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
   const config = use === 'draft' ? agent.draft : version!.config
 
   const [business] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))

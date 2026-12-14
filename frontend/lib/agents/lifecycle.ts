@@ -1,4 +1,4 @@
-// What can be done to an AI caller: edit its draft, publish it, pause, archive and restore it.
+// What can be done to an AI employee: edit its draft, publish it, pause, archive and restore it.
 // Every step is checked against the person's role and business. It takes the database as an argument, so it can
 // also be used and tested outside the website.
 import type { Pool, PoolClient } from 'pg'
@@ -24,8 +24,9 @@ type Row = {
 
 const refused = (status: Refusal['status'], error: string, errors?: Record<string, string>): Refusal => ({ ok: false, status, error, errors })
 const forbidden = refused('forbidden', 'Only an owner or admin can do this.')
-const missing = refused('missing', 'AI caller not found')
-const stale = refused('stale', 'Someone else changed this AI caller. Reload to see their changes.')
+const missing = refused('missing', 'AI employee not found')
+const archived = refused('state', 'Restore this AI employee first.')
+const stale = refused('stale', 'Someone else changed this employee. Reload to see their changes.')
 
 async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
   const client = await pool.connect()
@@ -87,11 +88,27 @@ async function writeDraft(client: PoolClient, row: Row, patch: Partial<AgentConf
   return { ok: true, config: parsed.config, revision }
 }
 
-/** Changes parts of the draft. Nothing that answers calls changes. */
-export function saveDraft(pool: Pool, actor: Actor, id: number, revision: number, patch: Partial<AgentConfig>) {
+/** Changes parts of the draft. Nothing that answers calls changes. The description is a note for the team. */
+export function saveDraft(pool: Pool, actor: Actor, id: number, revision: number, patch: Partial<AgentConfig>, description?: string) {
   return onAgent<{ revision: number }>(pool, actor, id, 'callers.edit', async (client, row) => {
+    if (row.status === 'archived') return archived
     if (row.draftRevision !== revision) return stale
     const saved = await writeDraft(client, row, patch)
+    if (saved.ok && description !== undefined) await client.query('update ai_callers set description = $2 where id = $1', [row.id, description.trim().slice(0, 500)])
+    return saved.ok ? { ok: true, revision: saved.revision } : saved
+  })
+}
+
+/** Copies an earlier version into the draft. Nothing that answers calls changes until it is published. */
+export function restoreVersion(pool: Pool, actor: Actor, id: number, versionId: number, revision: number) {
+  return onAgent<{ revision: number }>(pool, actor, id, 'callers.edit', async (client, row) => {
+    if (row.status === 'archived') return archived
+    if (row.draftRevision !== revision) return stale
+    const {
+      rows: [version],
+    } = await client.query<{ config: AgentConfig }>('select config from agent_versions where id = $1 and agent_id = $2', [versionId, row.id])
+    if (!version) return refused('missing', 'Version not found')
+    const saved = await writeDraft(client, row, version.config)
     return saved.ok ? { ok: true, revision: saved.revision } : saved
   })
 }
@@ -118,21 +135,11 @@ async function freeze(client: PoolClient, actor: Actor, row: Row, config: AgentC
 /** Makes the draft the version that answers calls. Calls already running keep theirs. */
 export function publish(pool: Pool, actor: Actor, id: number, revision: number, note: string) {
   return onAgent<{ number: number }>(pool, actor, id, 'agents.publish', async (client, row) => {
-    if (row.status === 'archived') return refused('state', 'Restore this AI caller first.')
+    if (row.status === 'archived') return archived
     if (row.draftRevision !== revision) return stale
     const parsed = parseConfig(row.draft)
     if (!parsed.ok) return refused('invalid', Object.values(parsed.errors).join('. '), parsed.errors)
     return { ok: true, number: await freeze(client, actor, row, parsed.config, revision, note) }
-  })
-}
-
-/** For the one-form editor, which has no separate draft: saves and publishes in one step. */
-export function saveAndPublish(pool: Pool, actor: Actor, id: number, patch: Partial<AgentConfig>) {
-  return onAgent<{ number: number }>(pool, actor, id, 'agents.publish', async (client, row) => {
-    if (row.status === 'archived') return refused('state', 'Restore this AI caller first.')
-    const saved = await writeDraft(client, row, patch)
-    if (!saved.ok) return saved
-    return { ok: true, number: await freeze(client, actor, row, saved.config, saved.revision, '') }
   })
 }
 
@@ -144,12 +151,12 @@ function move(pool: Pool, actor: Actor, id: number, from: Row['status'][], to: (
   })
 }
 
-export const pause = (pool: Pool, actor: Actor, id: number) => move(pool, actor, id, ['published'], () => 'paused', 'Only a live AI caller can be paused.')
+export const pause = (pool: Pool, actor: Actor, id: number) => move(pool, actor, id, ['published'], () => 'paused', 'Only a live AI employee can be paused.')
 
-export const resume = (pool: Pool, actor: Actor, id: number) => move(pool, actor, id, ['paused'], () => 'published', 'This AI caller is not paused.')
+export const resume = (pool: Pool, actor: Actor, id: number) => move(pool, actor, id, ['paused'], () => 'published', 'This AI employee is not paused.')
 
 export const restore = (pool: Pool, actor: Actor, id: number) =>
-  move(pool, actor, id, ['archived'], (row) => (row.publishedVersionId ? 'paused' : 'draft'), 'This AI caller is not archived.')
+  move(pool, actor, id, ['archived'], (row) => (row.publishedVersionId ? 'paused' : 'draft'), 'This AI employee is not archived.')
 
 export function archive(pool: Pool, actor: Actor, id: number) {
   return onAgent(pool, actor, id, 'agents.publish', async (client, row) => {

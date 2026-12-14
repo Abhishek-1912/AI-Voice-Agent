@@ -24,7 +24,7 @@ export default async function CallLeadPage({
   const [lead] = await db.select().from(leads).where(and(eq(leads.id, id), eq(leads.workspaceId, workspace.id)))
   if (!lead) notFound()
 
-  const callers = await getAiCallers()
+  const callers = (await getAiCallers()).filter((c) => c.status === 'published')
   const wanted = Number((await searchParams).caller)
   const caller = callers.find((c) => c.id === wanted) ?? callers[0]
   const blocked =
@@ -38,11 +38,11 @@ export default async function CallLeadPage({
     <>
       <SameBusiness id={workspace.id} />
       <PageHeader title={`Call ${lead.name}`} description={`${lead.phone}${lead.interest ? ` · ${lead.interest}` : ''}`} />
-      <Panel title="Which AI caller?">
+      <Panel title="Which AI employee?">
         {!caller ? (
           <p className="p-5 text-sm">
             <Link href="/app/agents" className="text-primary hover:underline">
-              Create an AI caller first
+              Publish an AI employee first
             </Link>
           </p>
         ) : (

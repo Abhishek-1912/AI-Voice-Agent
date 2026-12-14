@@ -15,7 +15,7 @@ const istFormat = new Intl.DateTimeFormat('en-IN', {
   hour12: false,
 })
 
-function formatIST(date: Date) {
+export function formatIST(date: Date) {
   const parts = Object.fromEntries(istFormat.formatToParts(date).map((p) => [p.type, p.value]))
   return `${parts.day} ${parts.month}, ${parts.hour}:${parts.minute}`
 }

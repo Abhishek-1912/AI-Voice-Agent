@@ -6,6 +6,8 @@ methods, so the pipeline and the business rules do not change. Languages are cod
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from logs import event
+
 
 class Provider(ABC):
     name: str
@@ -25,9 +27,17 @@ class STTProvider(Provider):
 
 class TTSProvider(Provider):
     languages: frozenset
+    voices: dict = {}  # id to the name people see
+    default_voice = ""
+
+    def pick(self, voice):
+        """The voice asked for, or the usual one when this provider does not have it."""
+        if voice and voice not in self.voices:
+            event("voice.fallback", "WARNING", provider=self.name)
+        return voice if voice in self.voices else self.default_voice
 
     @abstractmethod
-    def service(self, language):
+    def service(self, language, voice=None, pace=None):
         """A streaming pipeline processor: text in, audio frames out. Must stop when interrupted."""
 
 

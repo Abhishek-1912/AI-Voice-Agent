@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 const nav = [
   { href: '/app', label: 'Overview', icon: LayoutDashboard },
   { href: '/app/business', label: 'Business info', icon: Building2 },
-  { href: '/app/agents', label: 'AI callers', icon: Bot },
+  { href: '/app/agents', label: 'AI employees', icon: Bot },
   { href: '/app/calls', label: 'Calls', icon: PhoneCall },
   { href: '/app/appointments', label: 'Appointments', icon: CalendarCheck },
   { href: '/app/campaigns', label: 'Campaigns', icon: Megaphone },

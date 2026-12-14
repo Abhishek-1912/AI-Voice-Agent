@@ -2,7 +2,9 @@ import os
 import unittest
 from unittest import mock
 
+import pipeline
 import providers
+from agent.spec import Voice
 from providers.base import LLMProvider, STTProvider, TelephonyProvider, TTSProvider
 
 LANGUAGES = ("te-IN", "hi-IN", "en-IN")
@@ -38,6 +40,19 @@ class ProviderTests(unittest.TestCase):
     def test_a_setting_changes_the_voice(self):
         with mock.patch.dict(os.environ, {"SARVAM_TTS_VOICE": "shubh"}):
             self.assertEqual(providers.load("tts").service("te-IN")._settings.voice, "shubh")
+
+    def test_the_chosen_voice_and_speed_are_used_and_an_unknown_voice_falls_back(self):
+        tts = providers.load("tts")
+        self.assertIn("kabir", tts.voices)
+        chosen = tts.service("te-IN", "kabir", 1.1)._settings
+        self.assertEqual((chosen.voice, chosen.pace), ("kabir", 1.1))
+        with mock.patch("providers.base.event") as logged:
+            self.assertEqual(tts.service("te-IN", "nobody", 1.0)._settings.voice, "priya")
+        self.assertEqual(logged.call_args.args[0], "voice.fallback")
+
+    def test_a_call_uses_the_voice_in_its_settings(self):
+        speech = pipeline.build_services("te-IN", "p", Voice(voice="kabir", pace=1.1))[2]._settings
+        self.assertEqual((speech.voice, speech.pace), ("kabir", 1.1))
 
     def test_an_unknown_provider_is_refused_with_the_choices(self):
         with mock.patch.dict(os.environ, {"TTS_PROVIDER": "nobody"}):

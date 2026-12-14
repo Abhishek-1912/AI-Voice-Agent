@@ -22,7 +22,7 @@ export default async function BusinessPage() {
   return (
     <>
       <SameBusiness id={workspace.id} />
-      <PageHeader title="Business info" description="Your AI caller answers callers from this. It takes appointments only inside your working hours." />
+      <PageHeader title="Business info" description="Your AI employees answer callers from this. It takes appointments only inside your working hours." />
       <Panel title="About your business">
         {!can(workspace.role, 'business.edit') && <p className="px-5 pt-5 text-sm text-muted-foreground">Only an owner or admin can change this.</p>}
         <fieldset disabled={!can(workspace.role, 'business.edit')}>
@@ -35,7 +35,7 @@ export default async function BusinessPage() {
             <OrgField id={workspace.id} />
             <p className="text-sm text-muted-foreground">
               Calls and integrations stop at once. You have 30 days to change your mind on the Account page. After that all contacts, calls, recordings,
-              appointments and AI callers are removed for good.
+              appointments and AI employees are removed for good.
             </p>
             <Field label={`Type ${row.name} to confirm`} name="confirmName" required maxLength={120} autoComplete="off" />
             <Button type="submit" variant="destructive" size="lg">

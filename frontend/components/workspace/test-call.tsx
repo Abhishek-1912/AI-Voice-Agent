@@ -6,7 +6,7 @@ import type { TranscriptLine } from '@/lib/db/schema'
 
 type Live = { pc: RTCPeerConnection; mic: MediaStream; callId?: number; timer?: ReturnType<typeof setInterval> }
 
-export function TestCall({ callerId, leadId }: { callerId: number; leadId?: number }) {
+export function TestCall({ callerId, leadId, use }: { callerId: number; leadId?: number; use?: 'draft' | 'published' }) {
   const [lines, setLines] = useState<TranscriptLine[]>([])
   const [status, setStatus] = useState('')
   const [state, setState] = useState<'idle' | 'connecting' | 'live' | 'ending'>('idle')
@@ -74,7 +74,7 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
         pc.addEventListener('icegatheringstatechange', done)
         setTimeout(resolve, 5000)
       })
-      const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, sdp: pc.localDescription!.sdp })
+      const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, use, sdp: pc.localDescription!.sdp })
       live.current.callId = callId
       await pc.setRemoteDescription({ sdp, type })
       setState('live')
@@ -140,7 +140,7 @@ export function TestCall({ callerId, leadId }: { callerId: number; leadId?: numb
           {status}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">The test uses what you last saved. Earphones give the best result.</p>
+      <p className="text-xs text-muted-foreground">Earphones give the best result.</p>
       {lines.map((line, i) => (
         <p key={i} className="rounded-lg bg-muted px-3 py-2 text-sm">
           <strong className="font-medium">{line.speaker === 'AI' ? 'AI' : 'You'}:</strong> {line.text}

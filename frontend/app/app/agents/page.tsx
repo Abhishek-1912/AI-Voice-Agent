@@ -1,65 +1,68 @@
 import Link from 'next/link'
+import { StatusBadge } from '@/components/agents/header'
 import { buttonVariants } from '@/components/ui/button'
-import { CallerForm } from '@/components/workspace/caller-form'
-import { DeleteButton } from '@/components/workspace/delete-button'
-import { PageHeader, Panel } from '@/components/workspace/primitives'
-import { TestCall } from '@/components/workspace/test-call'
-import { getAiCallers } from '@/lib/db/queries'
+import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
+import { SameBusiness } from '@/components/workspace/same-business'
+import { listAgents } from '@/lib/agents/queries'
 import { can } from '@/lib/permissions'
-import { templates, type TemplateKey } from '@/lib/templates'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
-import { SameBusiness } from '@/components/workspace/same-business'
 
-export default async function AiCallersPage({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ archived?: string }> }) {
   const { role, id: org } = await requireWorkspace()
   const edit = can(role, 'callers.edit')
-  const callers = await getAiCallers()
-  const { template } = await searchParams
-  const key: TemplateKey = template && Object.hasOwn(templates, template) ? (template as TemplateKey) : 'general'
+  const archived = (await searchParams).archived === '1'
+  const agents = await listAgents(org, archived)
 
   return (
     <>
       <SameBusiness id={org} />
-      <PageHeader title="AI callers" description="Write what each AI caller should say and do." />
-      {callers.map((c) => (
-        <Panel
-          key={c.id}
-          title={c.name}
-          action={
-            can(role, 'data.delete') && (
-              <DeleteButton
-                url={`/api/ai-callers/${c.id}`}
-                label="Delete"
-                confirmText={`Delete the AI caller "${c.name}"? Past calls stay. This cannot be undone.`}
-              />
-            )
-          }
-        >
-          <fieldset disabled={!edit}>
-            <CallerForm org={org} values={c} />
-          </fieldset>
-          <TestCall callerId={c.id} />
-        </Panel>
-      ))}
-      {edit && (
-      <Panel title="New AI caller">
-        <div className="flex flex-wrap gap-2 px-5 pt-5">
-          <span className="self-center text-sm text-muted-foreground">Start from:</span>
-          {Object.entries(templates).map(([k, t]) => (
-            <Link
-              key={k}
-              href={`/app/agents?template=${k}`}
-              scroll={false}
-              className={cn(buttonVariants({ variant: k === key ? 'default' : 'outline', size: 'sm' }))}
-            >
-              {t.label}
+      <PageHeader
+        title="AI employees"
+        description="Each one has its own job, voice and rules."
+        actions={
+          <>
+            <Link href={archived ? '/app/agents' : '/app/agents?archived=1'} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }))}>
+              {archived ? 'Hide archived' : 'Show archived'}
             </Link>
-          ))}
-        </div>
-        <CallerForm key={`${key}-${callers.length}`} org={org} values={templates[key]} />
-      </Panel>
+            {edit && (
+              <Link href="/app/agents/new" className={cn(buttonVariants({ size: 'lg' }))}>
+                New employee
+              </Link>
+            )}
+          </>
+        }
+      />
+      {!agents.length && (
+        <Panel>
+          <p className="p-5 text-sm">
+            {edit ? (
+              <Link href="/app/agents/new" className="text-primary hover:underline">
+                Create your first AI employee
+              </Link>
+            ) : (
+              'No AI employees yet. An owner or admin can create one.'
+            )}
+          </p>
+        </Panel>
       )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {agents.map((agent) => (
+          <Link key={agent.id} href={`/app/agents/${agent.id}`} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 hover:border-ring">
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="font-semibold break-words">{agent.draft.name}</h2>
+              <StatusBadge status={agent.status} />
+            </div>
+            <p className="text-sm text-muted-foreground">{[agent.draft.role, agent.draft.language].filter(Boolean).join(' · ')}</p>
+            {agent.unpublished && (
+              <span>
+                <Badge tone="signal">Unpublished changes</Badge>
+              </span>
+            )}
+            <p className="mt-auto text-xs text-muted-foreground">{`${agent.calls} ${agent.calls === 1 ? 'call' : 'calls'} · ${agent.minutes} min in 7 days`}</p>
+          </Link>
+        ))}
+      </div>
     </>
   )
 }

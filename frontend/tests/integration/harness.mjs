@@ -439,9 +439,16 @@ export async function start(settings = {}) {
     spoken: () => lines('spoken.log'),
     prompts: () => lines('prompts.log'),
     asked: () => lines('collect.log'),
+    voices: () => lines('voice.log'),
     pool,
     /** Changes settings of an AI caller and publishes them, as its business's owner. */
-    publish: (who, patch, id = who.callerId) => agents.saveAndPublish(pool, { workspaceId: who.id, userId: who.userId, role: 'owner' }, id, patch),
+    async publish(who, patch, id = who.callerId) {
+      const owner = { workspaceId: who.id, userId: who.userId, role: 'owner' }
+      const { revision } = await one('select draft_revision as revision from ai_callers where id = $1', [id])
+      const saved = await agents.saveDraft(pool, owner, id, revision, patch)
+      assert.equal(saved.ok, true, saved.error)
+      return agents.publish(pool, owner, id, saved.revision, '')
+    },
     summaries: () => lines('summaries.log').length,
     failSummaries: (on) => (on ? writeFileSync(path.join(data, 'summary-fails'), '') : rmSync(path.join(data, 'summary-fails'), { force: true })),
     recording: (sessionId) => path.join(data, 'recordings', `${sessionId}.wav`),
