@@ -10,6 +10,7 @@ import hmac
 import re
 import time
 import urllib.parse
+from datetime import datetime
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
@@ -30,6 +31,7 @@ import providers
 import rules
 import slots
 import storage
+from agent import chat
 from agent.spec import AgentSpec, Business, Context
 from logs import event
 
@@ -213,6 +215,25 @@ async def ready():
 async def voices():
     speech = providers.load("tts")
     return {"provider": speech.name, "voices": [{"id": key, "name": name} for key, name in speech.voices.items()]}
+
+
+tests = chat.Lane()
+BUSY = "Too many tests are running. Wait a moment."
+
+
+@live.post("/chat")
+async def test_chat(body: chat.Chat):
+    """One line of a typed test. No call is made and nothing is kept."""
+    try:
+        return await tests.run(body.workspaceId, chat.turn_of, body, providers.load("llm").complete, datetime.now(rules.IST))
+    except chat.Busy as error:
+        raise HTTPException(429, BUSY) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        # Not the message itself: a provider's answer can quote what was typed.
+        event("chat.failed", "WARNING", error=type(error).__name__)
+        raise HTTPException(502, "The model did not answer") from error
 
 
 class Offer(BaseModel):
@@ -438,7 +459,12 @@ async def delete_recording(session_id: str, x_voice_hop: str = Header(default=""
 @live.post("/summary")
 async def summary(body: dict):
     try:
-        return await asyncio.to_thread(rules.summarize, body, providers.load("llm").complete)
+        complete = providers.load("llm").complete
+        if "testOf" in body:  # asked from a typed test, so it waits with the other tests
+            return await tests.run(body["testOf"], rules.summarize, body, complete)
+        return await asyncio.to_thread(rules.summarize, body, complete)
+    except chat.Busy as error:
+        raise HTTPException(429, BUSY) from error
     except RuntimeError as error:
         event("summary.failed", "WARNING", error=str(error)[:200])
         raise HTTPException(502, str(error)) from error

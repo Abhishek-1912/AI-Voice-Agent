@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, startTransition, useActionState, useState } from 'react'
+import { startTransition, useActionState, useState } from 'react'
 import type { FormState } from '@/app/actions/workspace'
 import { FormStatus } from '@/components/workspace/form-fields'
 
@@ -19,7 +19,7 @@ export function ActionForm({
   clearWhenSaved?: boolean
   children: React.ReactNode
 }) {
-  const [state, run] = useActionState(action, { ok: false })
+  const [state, run, pending] = useActionState(action, { ok: false })
   const [answered, setAnswered] = useState(state)
   const [saved, setSaved] = useState(0)
   if (answered !== state) {
@@ -36,7 +36,10 @@ export function ActionForm({
         startTransition(() => run(data))
       }}
     >
-      <Fragment key={saved}>{children}</Fragment>
+      {/* Nothing can be sent twice while the first is being worked on. */}
+      <fieldset key={saved} disabled={pending} className="contents">
+        {children}
+      </fieldset>
       <FormStatus state={state} />
     </form>
   )
