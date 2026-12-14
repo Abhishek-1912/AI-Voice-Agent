@@ -8,6 +8,8 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import pg from 'pg'
+import { configFromCaller } from '../../lib/agents/config.ts'
+import * as agents from '../../lib/agents/lifecycle.ts'
 
 export const FRONTEND = path.resolve(import.meta.dirname, '../..')
 const BACKEND = path.resolve(FRONTEND, '../backend')
@@ -164,6 +166,8 @@ export async function start(settings = {}) {
   setupDatabase(database.url)
   const db = new pg.Client({ connectionString: database.url })
   await db.connect()
+  const pool = new pg.Pool({ connectionString: database.url })
+  pool.on('error', () => {})
   const data = mkdtempSync(path.join(tmpdir(), 'vaani-test-'))
   const log = openSync(path.join(data, 'servers.log'), 'a')
   const redis = await redisServer(path.join(data, 'redis'))
@@ -286,11 +290,14 @@ export async function start(settings = {}) {
     const cookie = verified.cookies
     await request('/app', { cookie })
     const { id, userId } = await one('select m.workspace_id as id, u.id as "userId" from memberships m join "user" u on u.id = m.user_id where u.email = $1', [email])
-    const caller = await one(
-      `insert into ai_callers (workspace_id, name, language, greeting, instructions, collect)
-       values ($1, $2, 'English', 'We keep your medical records safe.', 'Be polite', 'Name') returning id`,
-      [id, `${tag} caller`],
+    const owner = { workspaceId: id, userId, role: 'owner' }
+    const caller = await agents.createAgent(
+      pool,
+      owner,
+      configFromCaller({ name: `${tag} caller`, language: 'English', greeting: 'We keep your medical records safe.', instructions: 'Be polite', collect: 'Name' }),
     )
+    const live = await agents.publish(pool, owner, caller.id, 1, '')
+    assert.equal(live.ok, true, live.error)
     return { email, password, cookie, id, userId, callerId: caller.id }
   }
 
@@ -346,10 +353,10 @@ export async function start(settings = {}) {
   }
 
   /** Runs the scripted browser. Resolves when it has left. */
-  function call(who, { mode = 'close', hold = 4, leadId, relay = false, speak } = {}) {
+  function call(who, { mode = 'close', hold = 4, leadId, relay = false, speak, use } = {}) {
     const child = spawn(
       PYTHON,
-      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, relay, speak, body: { callerId: who.callerId, leadId } })],
+      ['tests/fake_browser.py', JSON.stringify({ base: APP, cookie: who.cookie, mode, hold, relay, speak, body: { callerId: who.callerId, leadId, use } })],
       { cwd: BACKEND, stdio: ['ignore', 'pipe', log] },
     )
     const output = []
@@ -430,6 +437,11 @@ export async function start(settings = {}) {
     mailFor,
     linkIn,
     spoken: () => lines('spoken.log'),
+    prompts: () => lines('prompts.log'),
+    asked: () => lines('collect.log'),
+    pool,
+    /** Changes settings of an AI caller and publishes them, as its business's owner. */
+    publish: (who, patch, id = who.callerId) => agents.saveAndPublish(pool, { workspaceId: who.id, userId: who.userId, role: 'owner' }, id, patch),
     summaries: () => lines('summaries.log').length,
     failSummaries: (on) => (on ? writeFileSync(path.join(data, 'summary-fails'), '') : rmSync(path.join(data, 'summary-fails'), { force: true })),
     recording: (sessionId) => path.join(data, 'recordings', `${sessionId}.wav`),
@@ -442,6 +454,7 @@ export async function start(settings = {}) {
     stopApp: () => kill(app),
     startApp: launchApp,
     async stop() {
+      await pool.end()
       for (const child of Object.values(voices)) await kill(child)
       await kill(app)
       await redis.stop()

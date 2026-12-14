@@ -86,6 +86,18 @@ try:
     get("/app")
     insert = "insert into ai_callers (workspace_id, name, language, greeting, instructions, collect) "
     caller = sql(insert + "select id, 'Check', 'English', 'Hello.', 'Be polite', 'Name' from workspaces limit 1 returning id").split()[0]
+    # A call runs a published version of the caller's settings.
+    settings = json.dumps({
+        "schema": 1, "name": "Check", "role": "", "language": "English", "greeting": "Hello.", "instructions": "Be polite",
+        "voice": {"provider": "", "voice": "", "pace": 1}, "personality": {"tone": "", "formality": "", "notes": ""},
+        "rules": {"always": [], "never": []}, "knowledge": [], "knowledgeIds": [],
+        "fields": [{"key": "f1", "label": "Name", "ask": "", "required": False}],
+        "capabilities": {"booking": True, "qualification": False},
+        "handoff": {"enabled": False, "onRequest": False, "topics": [], "message": "", "notifyUserId": None},
+        "maxCallSeconds": 600,
+    })
+    sql(f"insert into agent_versions (workspace_id, agent_id, number, config, draft_revision) select workspace_id, id, 1, '{settings}', 1 from ai_callers where id = {int(caller)}")
+    sql(f"update ai_callers a set status = 'published', draft = v.config, published_version_id = v.id from agent_versions v where v.agent_id = a.id and a.id = {int(caller)}")
     check("sign-up, email confirmation and sign-in", bool(list(jar)))
 
     cookie = "; ".join(f"{c.name}={c.value}" for c in jar)

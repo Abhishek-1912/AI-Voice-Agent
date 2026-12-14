@@ -7,6 +7,7 @@ export type Role = (typeof roles)[number]
 export const permissions = [
   'business.edit',
   'callers.edit',
+  'agents.publish',
   'leads.import',
   'data.delete',
   'webhook.view',

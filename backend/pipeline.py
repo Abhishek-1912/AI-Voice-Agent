@@ -2,6 +2,7 @@
 import asyncio
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
@@ -31,7 +32,8 @@ import disclosure
 import metrics
 import providers
 import rules
-import slots
+from agent import turn
+from agent.prompt import compose
 from config import number
 from lifecycle import add_audio, checkpoint, close_recording, delete_old_recordings, finish, say
 from logs import event
@@ -47,13 +49,12 @@ RECORD_EVERY_SECONDS = 5
 class Guard(FrameProcessor):
     """Checks each caller turn before the model answers: requested times, and where we were cut off."""
 
-    def __init__(self, language, call, **kwargs):
+    def __init__(self, language, call, spec=None, **kwargs):
         super().__init__(**kwargs)
-        self.language = language
+        self.spec = spec or SimpleNamespace(language_code=language, capabilities=SimpleNamespace(booking=True))
         self.call = call
         self.speaking = False
         self.cut_off = None  # what we were saying when the caller interrupted
-        self.offered = False  # we offered other times, so the next answer may pick one
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -76,49 +77,24 @@ class Guard(FrameProcessor):
             if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
         ]
         cut_off, self.cut_off = self.cut_off, None
-        offered, self.offered = self.offered, False
-        notes = []
-        said_time = bool(history) and bool(rules.TIME_WORDS.search(history[-1]["content"]))
-        if history and history[-1]["role"] == "user" and (offered or said_time):
-            now = datetime.now(rules.IST)
-            try:
-                wanted = await asyncio.to_thread(rules.asked_time, history, now, providers.load("llm").complete)
-            except Exception as error:
-                event("time_check.failed", "WARNING", error=type(error).__name__)
-                wanted = None
-            # The caller named no day, so keep the day we were already talking about.
-            if wanted and not rules.named_day(history[-1]["content"], now):
-                others = self.call.get("others", []) if offered else []
-                days = {slot.date() for slot in others} or ({self.call["slot"].date()} if self.call["slot"] else set())
-                if len(days) == 1 and not (rules.TODAY.search(history[-1]["content"]) or rules.TOMORROW.search(history[-1]["content"])):
-                    day = days.pop()
-                    wanted = wanted.replace(year=day.year, month=day.month, day=day.day)
-            # We offered other times; unless the caller picked one, they still want what they asked for.
-            if wanted and slots.start_of(wanted) in self.call.get("others", []) and not rules.CHOSE.search(history[-1]["content"]):
-                wanted = self.call["refused"].replace(year=wanted.year, month=wanted.month, day=wanted.day)
-            # Do not repeat a refusal when the caller has moved on to something else.
-            if wanted and (said_time or wanted != self.call.get("refused")):
-                if rules.both_days(history[-1]["content"]):
-                    self.offered = True
-                    self.call["slot"], self.call["saying"] = None, rules.WHICH_DAY[self.language]
-                    await self.push_frame(TTSSpeakFrame(self.call["saying"]))
-                    return
-                state, others = slots.check(wanted, self.call["booked"], now, self.call["hours"])
-                if state != "free":
-                    self.call["refused"], self.call["slot"], self.call["others"] = wanted, None, others
-                    if state == "past":
-                        text = rules.TIME_PASSED[self.language]
-                    else:
-                        text = slots.reply(state, others, self.language, now, self.call["hours"])
-                        self.offered = True
-                    self.call["saying"] = text
-                    await self.push_frame(TTSSpeakFrame(text))
-                    return
-                self.call["slot"] = slots.start_of(wanted)
-                notes.append(
-                    f"The caller wants {slots.spoken(self.call['slot'], self.language, now)} and it is free. "
-                    "Use exactly this day and time. Say you have noted it and the team will confirm."
-                )
+        # The check works on a copy. If the caller speaks again, this turn is cancelled but its thread runs on,
+        # and it must not change the booking.
+        state = dict(self.call)
+        self.call["offered"] = False
+        decided = await asyncio.to_thread(
+            turn.decide_turn,
+            history,
+            state,
+            self.spec,
+            datetime.now(rules.IST),
+            lambda *args: providers.load("llm").complete(*args),
+        )
+        self.call.update({key: state[key] for key in ("slot", "offered", "refused", "others") if key in state})
+        if isinstance(decided, turn.Say):
+            self.call["saying"] = decided.text
+            await self.push_frame(TTSSpeakFrame(decided.text))
+            return
+        notes = list(decided.notes)
         if cut_off:
             notes.append(
                 f'The caller interrupted you while you were saying: "{cut_off}". They may not have heard it all. '
@@ -148,9 +124,8 @@ class Saying(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def build_services(language, instructions):
+def build_services(language, prompt):
     """Speech to text, the model, text to speech and voice detection. Tests replace these."""
-    prompt = rules.system_prompt(instructions, language, datetime.now(rules.IST))
     return (
         providers.load("stt").service(language),
         providers.load("llm").service(prompt),
@@ -159,14 +134,15 @@ def build_services(language, instructions):
     )
 
 
-async def run_call(connection, call, language, greeting, instructions, max_seconds):
-    opening = disclosure.opening(greeting, language)
+async def run_call(connection, call, spec, business, context, max_seconds):
+    language = spec.language_code
+    opening = disclosure.opening(spec.greeting, language)
     recorder = AudioBufferProcessor(sample_rate=SAMPLE_RATE, buffer_size=SAMPLE_RATE * 2 * RECORD_EVERY_SECONDS)
     transport = SmallWebRTCTransport(
         webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
     )
-    stt, llm, tts, vad = build_services(language, instructions)
+    stt, llm, tts, vad = build_services(language, compose(spec, business, context, datetime.now(rules.IST)))
     user, assistant = LLMContextAggregatorPair(
         LLMContext(),
         user_params=LLMUserAggregatorParams(
@@ -181,7 +157,7 @@ async def run_call(connection, call, language, greeting, instructions, max_secon
     measure = metrics.Measure(call["metrics"], {stt.name: "stt", llm.name: "llm", tts.name: "tts"})
     worker = PipelineWorker(
         Pipeline(
-            [transport.input(), stt, user, Guard(language, call), llm, Saying(call), tts, measure, transport.output(), recorder, assistant]
+            [transport.input(), stt, user, Guard(language, call, spec), llm, Saying(call), tts, measure, transport.output(), recorder, assistant]
         ),
         params=PipelineParams(enable_metrics=True),
         idle_timeout_secs=120,

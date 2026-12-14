@@ -5,6 +5,7 @@ import { after, before, describe, test } from 'node:test'
 import { getMigrations } from 'better-auth/db/migration'
 import { getTableColumns, getTableName, isTable } from 'drizzle-orm'
 import pg from 'pg'
+import { configFromCaller, parseConfig } from '../../lib/agents/config.ts'
 import { authOptions } from '../../lib/auth-options.ts'
 import * as schema from '../../lib/db/schema.ts'
 import { createDatabase, FRONTEND } from './harness.mjs'
@@ -46,7 +47,7 @@ describe('upgrading an old database', () => {
   after(drop)
 
   test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
-    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql/)
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql/)
     assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
     assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
     assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
@@ -68,6 +69,7 @@ describe('upgrading an old database', () => {
 
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 009_agents\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 008_hardening\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 007_invitation_sends\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 006_plans\.sql/)
@@ -82,6 +84,50 @@ describe('upgrading an old database', () => {
     assert.throws(() => migrate('down', '--yes'), /cannot be rolled back/)
     migrate('up')
     assert.equal((await rows('select * from memberships')).length, 1)
+  })
+})
+
+describe('giving existing AI callers their first version', () => {
+  const many = Array.from({ length: 15 }, (_, i) => `detail ${i}`).join(', ')
+  const before_ = [
+    { name: 'Front desk', language: 'English', greeting: 'Hello.', instructions: 'Be polite', collect: 'Name, reason for calling' },
+    { name: 'Desk', language: 'Telugu', greeting: 'మీకు?', instructions: 'i', collect: '' },
+    { name: 'Busy desk', language: 'Hindi', greeting: 'g', instructions: 'i', collect: ` ${many} ,, ` },
+    { name: 'Long list', language: 'Hindi', greeting: 'g', instructions: 'i', collect: 'a,'.repeat(250) },
+  ]
+  before(async () => {
+    await fresh()
+    migrate('up', '--to', '008_hardening.sql')
+    await user('old')
+    await pool.query(`insert into workspaces (owner_id, name) values ('old', 'Biz')`)
+    for (const c of before_)
+      await pool.query('insert into ai_callers (workspace_id, name, language, greeting, instructions, collect) values (1, $1, $2, $3, $4, $5)', Object.values(c))
+    migrate('up')
+  })
+  after(drop)
+
+  const callers = () =>
+    rows(`select a.*, v.number, v.config from ai_callers a join agent_versions v on v.id = a.published_version_id order by a.id`)
+
+  test('each is published as version 1 with exactly what it had', async () => {
+    const found = await callers()
+    assert.equal(found.length, 4)
+    for (const [i, caller] of found.entries()) {
+      assert.deepEqual([caller.status, caller.number, caller.greeting], ['published', 1, before_[i].greeting])
+      assert.deepEqual(parseConfig(caller.config), { ok: true, config: configFromCaller(before_[i]) })
+      assert.deepEqual(caller.draft, caller.config)
+    }
+  })
+
+  test('a published version cannot be changed', async () => {
+    await assert.rejects(pool.query(`update agent_versions set note = 'x'`), /cannot be changed/)
+  })
+
+  test('rolling back keeps the callers, and upgrading again works', async () => {
+    migrate('down', '--yes')
+    assert.equal((await rows('select * from ai_callers')).length, 4)
+    migrate('up')
+    assert.equal((await callers()).length, 4)
   })
 })
 

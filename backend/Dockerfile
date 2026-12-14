@@ -6,6 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
 COPY providers ./providers
+COPY agent ./agent
 RUN useradd --create-home app && mkdir /data && chown app /data
 USER app
 ENV VOICE_HOST=0.0.0.0 VOICE_DATA=/data PYTHONUNBUFFERED=1

@@ -1,0 +1,176 @@
+// The settings of an AI caller: one document, edited as a draft and frozen in each published version.
+// Pure, so tests can load it with plain Node. backend/agent/spec.py accepts the same document.
+
+export const agentLanguages = ['Telugu', 'Hindi', 'English'] as const
+export type AgentLanguage = (typeof agentLanguages)[number]
+
+export type AgentConfig = {
+  schema: 1
+  name: string
+  role: string
+  language: AgentLanguage
+  voice: { provider: string; voice: string; pace: number }
+  greeting: string
+  personality: { tone: '' | 'warm' | 'professional' | 'brief'; formality: '' | 'formal' | 'casual'; notes: string }
+  instructions: string
+  rules: { always: string[]; never: string[] }
+  knowledge: { title: string; content: string }[]
+  knowledgeIds: number[]
+  fields: { key: string; label: string; ask: string; required: boolean }[]
+  capabilities: { booking: boolean; qualification: boolean }
+  handoff: { enabled: boolean; onRequest: boolean; topics: string[]; message: string; notifyUserId: string | null }
+  maxCallSeconds: number
+}
+
+export const MAX_FIELDS = 12
+export const MAX_LABEL = 500
+export const MAX_KNOWLEDGE = 6000
+
+export type ParsedConfig = { ok: true; config: AgentConfig } | { ok: false; errors: Record<string, string> }
+
+class Invalid extends Error {}
+
+type Value = Record<string, unknown>
+
+function object(value: unknown): Value {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Invalid('is missing')
+  return value as Value
+}
+
+function str(value: unknown, max: number, required = false) {
+  if (typeof value !== 'string') throw new Invalid('must be text')
+  const text = value.trim()
+  if (required && !text) throw new Invalid('is required')
+  if (text.length > max) throw new Invalid(`can be ${max} characters at most`)
+  return text
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]) {
+  if (!allowed.includes(value as T)) throw new Invalid('is not one of the choices')
+  return value as T
+}
+
+function list<T>(value: unknown, max: number, item: (v: unknown) => T) {
+  if (!Array.isArray(value)) throw new Invalid('must be a list')
+  if (value.length > max) throw new Invalid(`can have ${max} entries at most`)
+  return value.map(item)
+}
+
+function flag(value: unknown) {
+  if (typeof value !== 'boolean') throw new Invalid('must be yes or no')
+  return value
+}
+
+function number(value: unknown, min: number, max: number) {
+  if (typeof value !== 'number' || !(value >= min && value <= max)) throw new Invalid(`must be between ${min} and ${max}`)
+  return value
+}
+
+/** Checks settings from anywhere and returns a clean copy, or what is wrong with each part. */
+export function parseConfig(value: unknown): ParsedConfig {
+  const errors: Record<string, string> = {}
+  if (!value || typeof value !== 'object' || (value as Value).schema !== 1) return { ok: false, errors: { schema: 'These are not AI caller settings' } }
+  const input = value as Value
+  const part = <T>(name: string, read: (v: unknown) => T): T => {
+    try {
+      return read(input[name])
+    } catch (error) {
+      if (!(error instanceof Invalid)) throw error
+      errors[name] = `${name} ${error.message}`
+      return undefined as T
+    }
+  }
+  const lines = (value: unknown) => list(value, 20, (v) => str(v, 200, true))
+
+  const config: AgentConfig = {
+    schema: 1,
+    name: part('name', (v) => str(v, 120, true)),
+    role: part('role', (v) => str(v, 120)),
+    language: part('language', (v) => oneOf(v, agentLanguages)),
+    voice: part('voice', (v) => {
+      const voice = object(v)
+      return { provider: str(voice.provider, 40), voice: str(voice.voice, 40), pace: number(voice.pace, 0.8, 1.2) }
+    }),
+    greeting: part('greeting', (v) => str(v, 400, true)),
+    personality: part('personality', (v) => {
+      const p = object(v)
+      return {
+        tone: oneOf(p.tone, ['', 'warm', 'professional', 'brief'] as const),
+        formality: oneOf(p.formality, ['', 'formal', 'casual'] as const),
+        notes: str(p.notes, 1000),
+      }
+    }),
+    instructions: part('instructions', (v) => str(v, 4000, true)),
+    rules: part('rules', (v) => {
+      const rules = object(v)
+      return { always: lines(rules.always), never: lines(rules.never) }
+    }),
+    knowledge: part('knowledge', (v) => {
+      const items = list(v ?? [], 100, (item) => {
+        const k = object(item)
+        return { title: str(k.title, 160, true), content: str(k.content, 4000, true) }
+      })
+      if (items.reduce((sum, k) => sum + k.title.length + k.content.length, 0) > MAX_KNOWLEDGE)
+        throw new Invalid(`can be ${MAX_KNOWLEDGE} characters in total`)
+      return items
+    }),
+    knowledgeIds: part('knowledgeIds', (v) =>
+      list(v ?? [], 100, (id) => {
+        if (!Number.isInteger(id) || (id as number) <= 0) throw new Invalid('has an invalid entry')
+        return id as number
+      }),
+    ),
+    fields: part('fields', (v) => {
+      const fields = list(v, MAX_FIELDS, (item) => {
+        const f = object(item)
+        return { key: str(f.key, 20, true), label: str(f.label, MAX_LABEL, true), ask: str(f.ask, 500), required: flag(f.required) }
+      })
+      if (new Set(fields.map((f) => f.key)).size !== fields.length) throw new Invalid('has the same key twice')
+      return fields
+    }),
+    capabilities: part('capabilities', (v) => {
+      const c = object(v)
+      return { booking: flag(c.booking), qualification: flag(c.qualification) }
+    }),
+    handoff: part('handoff', (v) => {
+      const h = object(v)
+      return {
+        enabled: flag(h.enabled),
+        onRequest: flag(h.onRequest),
+        topics: lines(h.topics),
+        message: str(h.message, 400),
+        notifyUserId: h.notifyUserId === null ? null : str(h.notifyUserId, 100, true),
+      }
+    }),
+    maxCallSeconds: part('maxCallSeconds', (v) => {
+      const seconds = number(v, 60, 600)
+      if (!Number.isInteger(seconds)) throw new Invalid('must be a whole number')
+      return seconds
+    }),
+  }
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, config }
+}
+
+/** The old form's columns as settings that make a call behave exactly as it did. */
+export function configFromCaller(caller: { name: string; language: string; greeting: string; instructions: string; collect: string }): AgentConfig {
+  const details = caller.collect.split(',').map((d) => d.trim()).filter(Boolean)
+  // More than the limit: the last entry keeps the rest, so nothing is lost.
+  if (details.length > MAX_FIELDS) details.splice(MAX_FIELDS - 1, Infinity, details.slice(MAX_FIELDS - 1).join(','))
+  return {
+    schema: 1,
+    name: caller.name,
+    role: '',
+    language: caller.language as AgentLanguage,
+    voice: { provider: '', voice: '', pace: 1 },
+    greeting: caller.greeting,
+    personality: { tone: '', formality: '', notes: '' },
+    instructions: caller.instructions,
+    rules: { always: [], never: [] },
+    knowledge: [],
+    knowledgeIds: [],
+    fields: details.map((label, i) => ({ key: `f${i + 1}`, label, ask: '', required: false })),
+    capabilities: { booking: true, qualification: false },
+    handoff: { enabled: false, onRequest: false, topics: [], message: '', notifyUserId: null },
+    maxCallSeconds: 600,
+  }
+}

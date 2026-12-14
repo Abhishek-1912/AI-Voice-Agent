@@ -1,7 +1,7 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
+import { agentVersions, aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { JobError, type Job } from '@/lib/jobs'
 import { voice } from '@/lib/voice'
 
@@ -34,11 +34,20 @@ async function book(call: Call, slot: Date | null) {
   return booked ? 'Added to Appointments. ' : 'That time was taken by another booking, so call this person back. '
 }
 
+/** The details to pick out of this call: those of the version it ran with, else the caller's current ones. */
+async function detailsOf(call: Call) {
+  if (call.agentVersionId) {
+    const [version] = await db.select({ config: agentVersions.config }).from(agentVersions).where(eq(agentVersions.id, call.agentVersionId))
+    if (version) return version.config.fields.map((f) => f.label).join(', ')
+  }
+  const [caller] = call.aiCallerId ? await db.select({ collect: aiCallers.collect }).from(aiCallers).where(eq(aiCallers.id, call.aiCallerId)) : []
+  return caller?.collect ?? ''
+}
+
 async function summarise(call: Call): Promise<Summary> {
   if (!call.transcript.some((line) => line.speaker === 'Caller'))
     return { outcome: 'No conversation', summary: 'Nothing was said on this call.', fields: [] }
-  const [caller] = call.aiCallerId ? await db.select({ collect: aiCallers.collect }).from(aiCallers).where(eq(aiCallers.id, call.aiCallerId)) : []
-  const response = await voice('/live/summary', { method: 'POST', body: { transcript: call.transcript, collect: caller?.collect ?? '' } }).catch(
+  const response = await voice('/live/summary', { method: 'POST', body: { transcript: call.transcript, collect: await detailsOf(call) } }).catch(
     () => null,
   )
   if (!response?.ok) throw new JobError(`summary service ${response ? `answered ${response.status}` : 'could not be reached'}`)

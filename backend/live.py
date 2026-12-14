@@ -10,7 +10,6 @@ import hmac
 import re
 import time
 import urllib.parse
-from datetime import datetime
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
@@ -31,6 +30,7 @@ import providers
 import rules
 import slots
 import storage
+from agent.spec import AgentSpec, Business, Context
 from logs import event
 
 PORT = int(config.number("VOICE_PORT", 8766))
@@ -217,13 +217,9 @@ class Offer(BaseModel):
     callId: int
     maxConcurrent: int = Field(ge=0)
     maxSeconds: int = Field(ge=1)
-    language: str
-    greeting: str = Field(max_length=400)
-    instructions: str = Field(max_length=12000)
-    opens: int = Field(540, ge=0, le=1440)
-    closes: int = Field(1260, ge=0, le=1440)
-    closedDays: int = Field(0, ge=0, le=126)
-    booked: list[datetime] = Field(default_factory=list, max_length=500)
+    agent: AgentSpec
+    business: Business
+    context: Context = Field(default_factory=Context)
 
 
 async def owner_elsewhere(session_id):
@@ -265,8 +261,6 @@ async def ice_servers(label: str = "caller"):
 @live.post("/offer")
 async def offer(body: Offer, x_voice_hop: str = Header(default="")):
     """Runs the call on the least busy service, here or elsewhere."""
-    if body.language not in rules.LANGUAGE_NAMES:
-        raise HTTPException(400, "Unknown language")
     if body.sessionId in calls:
         raise HTTPException(409, "This call already started")
     if x_voice_hop:
@@ -285,7 +279,7 @@ async def offer(body: Offer, x_voice_hop: str = Header(default="")):
                     raise
                 continue
         try:
-            status, content, _ = await asyncio.to_thread(cluster.forward, worker["url"], "/live/offer", "POST", body.model_dump(mode="json"))
+            status, content, _ = await asyncio.to_thread(cluster.forward, worker["url"], "/live/offer", "POST", body.model_dump(mode="json", by_alias=True))
         except OSError as error:
             event("worker.unreachable", "WARNING", error=type(error).__name__)
             continue
@@ -311,7 +305,8 @@ async def accept(body):
         "sessionId": body.sessionId, "workspaceId": body.workspaceId, "callId": body.callId,
         "state": "RINGING", "reason": "", "lines": [], "task": None, "worker": None, "done": False,
         "started": None, "startedAt": None, "ended": None,
-        "hours": (body.opens, body.closes, body.closedDays), "booked": {slots.start_of(t) for t in body.booked},
+        "hours": (body.business.opens, body.business.closes, body.business.closedDays),
+        "booked": {slots.start_of(t) for t in body.context.booked},
         "slot": None, "saying": "",
     }
     try:
@@ -324,11 +319,11 @@ async def accept(body):
 
 async def connect(call, body):
     lifecycle.checkpoint(call)
-    max_seconds = min(body.maxSeconds, MAX_CALL_SECONDS)
+    max_seconds = min(body.maxSeconds, body.agent.maxCallSeconds, MAX_CALL_SECONDS)
 
     async def start(connection):
         call["task"] = asyncio.create_task(
-            pipeline.run_call(connection, call, body.language, body.greeting, body.instructions, max_seconds)
+            pipeline.run_call(connection, call, body.agent, body.business, body.context, max_seconds)
         )
 
     # This service's own way out, with a password fresh enough for this call.

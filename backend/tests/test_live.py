@@ -97,7 +97,8 @@ class AnErrorAfterTakingALine(unittest.TestCase):
         session = "00000000-0000-0000-0000-000000000003"
         body = live.Offer(
             sdp="x", type="offer", sessionId=session, workspaceId=1, callId=1, maxConcurrent=1, maxSeconds=60,
-            language="en-IN", greeting="hi", instructions="help",
+            agent={"schema": 1, "name": "a", "language": "English", "greeting": "hi", "instructions": "help"},
+            business={"name": "b"},
         )
         shared = mock.Mock()
         shared.take.return_value = "ok"

@@ -23,12 +23,17 @@ export async function reapStaleCalls(run: Run = db) {
        or (state = 'ACTIVE' and started_at < now() - make_interval(secs => max_seconds + 300))`)
 }
 
-type NewCall = Pick<typeof calls.$inferInsert, 'leadId' | 'aiCallerId' | 'contact' | 'phone' | 'direction' | 'agent' | 'language' | 'campaign'>
+type NewCall = Pick<
+  typeof calls.$inferInsert,
+  'leadId' | 'aiCallerId' | 'agentVersionId' | 'agentVersion' | 'channel' | 'isTest' | 'contact' | 'phone' | 'direction' | 'agent' | 'language' | 'campaign'
+>
 
 /** Records a new call, if the limits allow one. The server makes the session id; the browser never does. */
 export async function createCall(
   business: { id: number; plan: string; maxConcurrent: number | null; dailyMinutes: number | null },
   values: NewCall,
+  // A shorter maximum than the plan's, from the AI caller's settings.
+  atMost = Infinity,
 ): Promise<{ ok: true; call: typeof calls.$inferSelect; limits: Limits } | { ok: false; error: string }> {
   const limits = limitsFrom(process.env, business)
   return db.transaction(async (tx) => {
@@ -66,7 +71,7 @@ export async function createCall(
         sessionId: randomUUID(),
         state: 'CREATED',
         status: statusFor('CREATED'),
-        maxSeconds: allowed.maxSeconds,
+        maxSeconds: Math.min(allowed.maxSeconds, atMost),
         outcome: 'Test call',
         summary: 'The summary appears when the call ends.',
       })
