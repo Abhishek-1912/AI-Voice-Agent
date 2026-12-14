@@ -1,5 +1,9 @@
 import { headers } from 'next/headers'
 import { eq } from 'drizzle-orm'
+import { rotateWebhook } from '@/app/actions/workspace'
+import { Button } from '@/components/ui/button'
+import { ActionForm } from '@/components/workspace/action-form'
+import { OrgField } from '@/components/workspace/org-field'
 import { Panel } from '@/components/workspace/primitives'
 import { db } from '@/lib/db'
 import { workspaces } from '@/lib/db/schema'
@@ -24,6 +28,21 @@ export async function WebhookLink() {
         <p className="text-xs text-muted-foreground">
           Keep this link private. It works only on this computer until the product is online.
         </p>
+        <p className="pt-2 text-muted-foreground">Change the link if someone who should not have it may have seen it.</p>
+        <div className="flex flex-wrap gap-3">
+          {[
+            { keep: '24', label: 'New link, keep the old one for 24 hours' },
+            { keep: '0', label: 'New link, stop the old one now' },
+          ].map((choice) => (
+            <ActionForm key={choice.keep} action={rotateWebhook} className="flex flex-wrap items-center gap-2">
+              <OrgField id={id} />
+              <input type="hidden" name="keep" value={choice.keep} />
+              <Button type="submit" variant="outline" size="sm">
+                {choice.label}
+              </Button>
+            </ActionForm>
+          ))}
+        </div>
       </div>
     </Panel>
   )

@@ -1,7 +1,7 @@
 // Backups of the database and Redis, and proof that they can be put back.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { FRONTEND, start } from './harness.mjs'
@@ -31,7 +31,8 @@ const script = (name, args, env = {}) =>
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   }).toString()
-const newest = (prefix) => path.join(folder, readdirSync(folder).filter((f) => f.startsWith(prefix)).sort().at(-1))
+const newestIn = (where, prefix) => path.join(where, readdirSync(where).filter((f) => f.startsWith(prefix)).sort().at(-1))
+const newest = (prefix) => newestIn(folder, prefix)
 const count = async (table) => (await t.one(`select count(*)::int as n from ${table}`)).n
 
 describe('backup and restore', { timeout: 300_000 }, () => {
@@ -48,6 +49,50 @@ describe('backup and restore', { timeout: 300_000 }, () => {
       assert.match(report, new RegExp(`^${table} ${await count(table)}$`, 'm'))
     const left = await t.rows(`select datname from pg_database where datname like 'vaani_restore_%'`)
     assert.deepEqual(left, [])
+  })
+
+  test('no password appears in any command the scripts run', () => {
+    // Stand-ins for the database and Redis tools that write down how they were called.
+    const tools = path.join(t.data, 'stand-ins')
+    const log = path.join(tools, 'calls.log')
+    mkdirSync(tools, { recursive: true })
+    for (const name of ['pg_dump', 'pg_restore', 'psql', 'redis-cli']) {
+      writeFileSync(
+        path.join(tools, name),
+        `#!/bin/sh
+echo "${name} $* | PGPASSWORD=\${PGPASSWORD:-} REDISCLI_AUTH=\${REDISCLI_AUTH:-}" >> '${log}'
+for a in "$@"; do case $a in --file=*) : > "\${a#--file=}";; esac; done
+if [ "\${prev:-}" = --rdb ]; then :; fi
+while [ $# -gt 0 ]; do [ "$1" = --rdb ] && : > "$2"; shift; done
+`,
+      )
+      chmodSync(path.join(tools, name), 0o755)
+    }
+    const env = {
+      PG_BIN: tools,
+      DATABASE_URL: 'postgresql://keeper:p%40ss%25w:rd@db.example:5432/vaani?sslmode=require',
+      REDIS_URL: 'redis://:r3dis%23pass@cache.example:6379/0',
+      BACKUP_DIR: path.join(tools, 'out'),
+    }
+    script('backup.sh', ['all'], env)
+    script('restore.sh', ['check', newestIn(env.BACKUP_DIR, 'db-')], env)
+    const ran = readFileSync(log, 'utf8').trim().split('\n')
+    const [commands, secrets] = [ran.map((l) => l.split(' | ')[0]).join('\n'), ran.map((l) => l.split(' | ')[1])]
+    for (const secret of ['p%40ss', 'p@ss', 'r3dis']) assert.equal(commands.includes(secret), false, secret)
+    assert.match(commands, /pg_dump .*postgresql:\/\/keeper@db\.example:5432\/vaani\?sslmode=require/)
+    assert.match(commands, /psql .*postgresql:\/\/keeper@db\.example:5432\/vaani_restore_/)
+    assert.match(commands, /redis-cli -u redis:\/\/cache\.example:6379\/0 --rdb/)
+    assert.ok(secrets.some((l) => l.includes('PGPASSWORD=p@ss%w:rd ')), 'the database password reaches the tool')
+    assert.ok(secrets.some((l) => l.includes('REDISCLI_AUTH=r3dis#pass')), 'the Redis password reaches the tool')
+
+    assert.throws(() => script('backup.sh', ['db'], { ...env, DATABASE_URL: '', DATABASE_URL_FILE: path.join(tools, 'nothing-here') }))
+
+    // Docker gives the address in a file, so that it is not in the container's settings either.
+    const address = path.join(tools, 'redis_url')
+    writeFileSync(address, 'redis://:fromfile@cache.example:6379/0\n')
+    rmSync(log)
+    script('backup.sh', ['redis'], { ...env, REDIS_URL: '', REDIS_URL_FILE: address })
+    assert.match(readFileSync(log, 'utf8'), /redis-cli -u redis:\/\/cache\.example:6379\/0 --rdb .*REDISCLI_AUTH=fromfile/)
   })
 
   test('copies older than the set number of days are removed', async () => {

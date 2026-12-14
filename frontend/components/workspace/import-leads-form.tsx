@@ -4,14 +4,16 @@ import { useActionState } from 'react'
 import { importLeads, type ImportState } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { FormStatus } from '@/components/workspace/form-fields'
+import { OrgField } from '@/components/workspace/org-field'
 import { Panel } from '@/components/workspace/primitives'
 
-export function ImportLeadsForm() {
+export function ImportLeadsForm({ org }: { org: number }) {
   const [state, action, pending] = useActionState<ImportState, FormData>(importLeads, { ok: false })
 
   return (
     <Panel title="Upload customer list">
       <form action={action} className="flex flex-col gap-3 p-5">
+        <OrgField id={org} />
         <p className="text-sm text-muted-foreground">
           A CSV file with columns name and phone. Optional: consent (yes or no), interest, budget. In Excel, use Save As
           and choose CSV UTF-8.{' '}

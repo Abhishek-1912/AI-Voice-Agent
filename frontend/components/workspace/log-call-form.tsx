@@ -4,11 +4,12 @@ import { useActionState, useEffect, useRef } from 'react'
 import { logCall, type FormState } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { Field, FormStatus, SelectField } from '@/components/workspace/form-fields'
+import { OrgField } from '@/components/workspace/org-field'
 import { Panel } from '@/components/workspace/primitives'
 
 const initial: FormState = { ok: false }
 
-export function LogCallForm({ onDone }: { onDone: () => void }) {
+export function LogCallForm({ org, onDone }: { org: number; onDone: () => void }) {
   const [state, action, pending] = useActionState(logCall, initial)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -19,6 +20,7 @@ export function LogCallForm({ onDone }: { onDone: () => void }) {
   return (
     <Panel title="Log a call" action={<Button variant="ghost" size="sm" onClick={onDone}>Close</Button>}>
       <form ref={formRef} action={action} className="grid gap-4 p-5 md:grid-cols-3">
+        <OrgField id={org} />
         <Field label="Contact" name="contact" required maxLength={120} autoComplete="off" />
         <Field label="Phone" name="phone" required type="tel" placeholder="+91 98765 43210" maxLength={24} />
         <SelectField label="Direction" name="direction" options={['Outbound', 'Inbound']} />

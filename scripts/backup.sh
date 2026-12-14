@@ -11,16 +11,21 @@ folder=${BACKUP_DIR:-backups}
 what=${1:-all}
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$folder"
+. "$(dirname "$0")/lib-db.sh"
 
 # A copy gets its final name only when it is complete.
 if [ "$what" = db ] || [ "$what" = all ]; then
-  url=${DATABASE_URL:-$(cat "${DATABASE_URL_FILE:?set DATABASE_URL}")}
-  pg_dump --format=custom --no-owner --file="$folder/db-$stamp.part" "$url"
+  use_database
+  pg_dump --format=custom --no-owner --file="$folder/db-$stamp.part" "$database_url"
   mv "$folder/db-$stamp.part" "$folder/db-$stamp.dump"
   echo "database copied to $folder/db-$stamp.dump"
 fi
 if [ "$what" = redis ] || [ "$what" = all ]; then
-  redis-cli -u "${REDIS_URL:-redis://127.0.0.1:6379/0}" --rdb "$folder/redis-$stamp.part" >/dev/null
+  redis_url=${REDIS_URL:-}
+  [ -n "$redis_url" ] || [ -z "${REDIS_URL_FILE:-}" ] || redis_url=$(cat "$REDIS_URL_FILE")
+  split_address "${redis_url:-redis://127.0.0.1:6379/0}"
+  [ -z "$address_password" ] || export REDISCLI_AUTH="$address_password"
+  redis-cli ${address_user:+--user "$address_user"} -u "$address" --rdb "$folder/redis-$stamp.part" >/dev/null
   mv "$folder/redis-$stamp.part" "$folder/redis-$stamp.rdb"
   echo "Redis copied to $folder/redis-$stamp.rdb"
 fi

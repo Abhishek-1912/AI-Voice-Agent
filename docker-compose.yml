@@ -17,10 +17,17 @@ services:
   # Live call state. Private to this network: it holds the words of calls not yet saved.
   redis:
     image: redis:8-alpine
-    command: ['redis-server', '--appendonly', 'yes', '--save', '']
+    # The password goes into a settings file, so that it is not in the list of running commands. Not in /tmp:
+    # Linux refuses to write over another user's file there, so a restart would fail.
+    entrypoint:
+      - sh
+      - -c
+      - 'printf "requirepass %s\n" "$$(cat /run/secrets/redis_password)" > /etc/redis.conf && chown redis /etc/redis.conf && chmod 400 /etc/redis.conf && exec docker-entrypoint.sh redis-server /etc/redis.conf --appendonly yes --save ""'
+    secrets: [redis_password]
     volumes: [redis:/data]
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      # Without the password Redis answers with an error and still exits 0, so look for the answer itself.
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli ping | grep -q PONG']
       interval: 5s
       retries: 20
     restart: unless-stopped
@@ -46,9 +53,10 @@ services:
     entrypoint: ['sh', '-c', 'while true; do sh /scripts/backup.sh redis || echo "backup failed" >&2; sleep 3600; done']
     init: true
     environment:
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL_FILE: /run/secrets/redis_url
       BACKUP_DIR: /backups
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    secrets: [redis_url]
     volumes: ['./scripts:/scripts:ro', 'backups:/backups']
     depends_on:
       redis: { condition: service_healthy }
@@ -126,7 +134,7 @@ services:
     image: vaani-voice
     environment:
       APP_URL: http://app:3000
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL_FILE: /run/secrets/redis_url
       TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
       MAX_CALL_SECONDS: ${MAX_CALL_SECONDS:-600}
@@ -145,7 +153,7 @@ services:
       TURN_SECRET: ${TURN_SECRET:-}
       SARVAM_API_KEY_FILE: /run/secrets/sarvam_api_key
       VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
-    secrets: [sarvam_api_key, voice_service_secret]
+    secrets: [sarvam_api_key, voice_service_secret, redis_url]
     volumes: [voice:/data]
     depends_on:
       redis: { condition: service_healthy }
@@ -154,6 +162,8 @@ services:
 secrets:
   postgres_password: { file: ./secrets/postgres_password }
   database_url: { file: ./secrets/database_url }
+  redis_password: { file: ./secrets/redis_password }
+  redis_url: { file: ./secrets/redis_url }
   better_auth_secret: { file: ./secrets/better_auth_secret }
   voice_service_secret: { file: ./secrets/voice_service_secret }
   sarvam_api_key: { file: ./secrets/sarvam_api_key }

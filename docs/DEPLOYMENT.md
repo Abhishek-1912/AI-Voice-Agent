@@ -99,6 +99,17 @@ both settings empty on your own computer, emails are written to `frontend/.mail-
 Holds what the voice services share while calls run: lines in use, which service runs which call, their unsent
 reports (**these contain the words of the call**) and totals. Keep it private, give it a password if anything else
 can reach it (`redis://:password@host:6379/0` in `REDIS_URL`), and keep `appendonly yes` so a restart keeps it.
+The voice service does not start if Redis is on another machine and the address has no password.
+
+With Docker the password is made by `scripts/make-secrets.sh` and read from `secrets/`. **On an installation made
+before this**, run `sh scripts/make-secrets.sh` again (existing files are kept), then rebuild and restart with the
+same files you started with. Running calls end.
+
+    docker compose up -d --build
+    docker compose -f docker-compose.yml -f docker-compose.linux.yml up -d --build    # a Linux server
+
+To change the password, delete `secrets/redis_password`, `redis_url` and `redis_url_local`,
+run the script and recreate the containers.
 
 If Redis is down, no new calls start and `/health/ready` fails; running calls continue and are saved.
 
@@ -118,7 +129,8 @@ website has checked that the call is theirs. Going back to disk storage means co
 ## More than one voice service
 
 Each needs its own data folder and its own `WORKER_URL` (the address the others use to reach it), the same
-`REDIS_URL`, and object storage. The website needs only one of their addresses. `WORKER_MAX_CALLS` is the calls
+`REDIS_URL`, and object storage (a service does not start without it when others are running;
+`ALLOW_LOCAL_RECORDINGS=1` is for tests only). The website needs only one of their addresses. `WORKER_MAX_CALLS` is the calls
 one service carries (0: it only passes calls on); `TOTAL_MAX_CONCURRENT` is the limit for all together. Do not
 use `docker compose --scale`: the copies would share one data folder.
 
@@ -205,6 +217,7 @@ added, including its data:
 
 | Migration | Rolling it back loses |
 |---|---|
+| `008_hardening` | old enquiry links still being accepted, and the retry counts of waiting deletions |
 | `007_invitation_sends` | the count of invitation emails sent today |
 | `006_plans` | which plan each business is on |
 | `005_voice_infrastructure` | the job list, call event record and measurements |

@@ -3,6 +3,7 @@ import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { minutes, usageByCaller, usageByMonth } from '@/lib/usage'
 import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 const monthName = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -34,6 +35,7 @@ export default async function BillingPage() {
 
   return (
     <>
+      <SameBusiness id={workspace.id} />
       <PageHeader title="Billing" description="Minutes your AI callers used. Online payment is not built yet." />
       <Panel title={`This month: ${monthName(current)}`}>
         <p className="px-5 pt-5 text-4xl font-semibold">{minutes(now.seconds)} min</p>

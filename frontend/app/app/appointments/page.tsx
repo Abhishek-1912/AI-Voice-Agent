@@ -2,12 +2,15 @@ import { and, asc, eq, gte, ne, sql } from 'drizzle-orm'
 import { connection } from 'next/server'
 import { setAppointmentStatus } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
+import { ActionForm } from '@/components/workspace/action-form'
 import { AppointmentForm } from '@/components/workspace/appointment-form'
+import { OrgField } from '@/components/workspace/org-field'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
 import { db } from '@/lib/db'
 import { appointments, workspaces } from '@/lib/db/schema'
 import { clockTime, closedDayNames } from '@/lib/hours'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -30,12 +33,13 @@ export default async function AppointmentsPage() {
 
   return (
     <>
+      <SameBusiness id={workspace.id} />
       <PageHeader
         title="Appointments"
         description={`Times your AI caller took. It will not offer a time that is listed here. Slots are 30 minutes, ${clockTime(hours.opens)} to ${clockTime(hours.closes)}.${hours.closedDays ? ` Closed: ${closedDayNames(hours.closedDays).join(', ')}.` : ''}`}
       />
       <Panel title="Add an appointment">
-        <AppointmentForm />
+        <AppointmentForm org={workspace.id} />
       </Panel>
       <Panel title="Upcoming">
         {list.length === 0 && <p className="p-5 text-sm text-muted-foreground">No appointments yet.</p>}
@@ -48,13 +52,19 @@ export default async function AppointmentsPage() {
               </span>
               <Badge>{a.status}</Badge>
               {a.status === 'Requested' && (
-                <form action={setAppointmentStatus.bind(null, a.id, 'Confirmed')}>
+                <ActionForm action={setAppointmentStatus} className="flex items-center gap-2">
+                  <OrgField id={workspace.id} />
+                  <input type="hidden" name="id" value={a.id} />
+                  <input type="hidden" name="status" value="Confirmed" />
                   <Button type="submit" variant="outline" size="sm">Confirm</Button>
-                </form>
+                </ActionForm>
               )}
-              <form action={setAppointmentStatus.bind(null, a.id, 'Cancelled')}>
+              <ActionForm action={setAppointmentStatus} className="flex items-center gap-2">
+                <OrgField id={workspace.id} />
+                <input type="hidden" name="id" value={a.id} />
+                <input type="hidden" name="status" value="Cancelled" />
                 <Button type="submit" variant="ghost" size="sm">Cancel</Button>
-              </form>
+              </ActionForm>
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { invitations, memberships, workspaces } from '@/lib/db/schema'
 import { sendMail } from '@/lib/mailer'
@@ -20,6 +20,10 @@ type Result = { ok: true; message?: string } | { ok: false; error: string }
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const isRole = (value: string): value is Role => (roles as readonly string[]).includes(value)
 const open = () => and(isNull(invitations.acceptedAt), gt(invitations.expiresAt, sql`now()`))
+/** Whether someone with this role may have an invitation for that role waiting. */
+const maySend = (sender: string, role: string) => can(sender, 'team.manage') && mayManage(sender, role)
+/** The membership of the person who sent an invitation. An invitation from nobody, or someone who left, has none. */
+const theSender = () => and(eq(memberships.workspaceId, invitations.workspaceId), eq(memberships.userId, invitations.invitedBy))
 
 export async function listMembers(workspaceId: number) {
   const { rows } = await db.execute<{ userId: string; name: string; email: string; role: Role }>(sql`
@@ -129,6 +133,13 @@ async function changeMember(actor: Actor, userId: string, role: Role | null): Pr
     const theirs = and(eq(memberships.workspaceId, actor.id), eq(memberships.userId, userId))
     if (role === null) await tx.delete(memberships).where(theirs)
     else await tx.update(memberships).set({ role }).where(theirs)
+    // What they sent stays only if they could still send it.
+    const sent = await tx
+      .select({ id: invitations.id, role: invitations.role })
+      .from(invitations)
+      .where(and(eq(invitations.workspaceId, actor.id), eq(invitations.invitedBy, userId), isNull(invitations.acceptedAt)))
+    const stale = sent.filter((i) => role === null || !maySend(role, i.role)).map((i) => i.id)
+    if (stale.length) await tx.delete(invitations).where(inArray(invitations.id, stale))
     return { ok: true, message: role === null ? 'Removed.' : 'Role changed.' }
   })
 }
@@ -141,18 +152,22 @@ export async function setRole(actor: Actor, userId: string, role: string): Promi
 
 export async function findInvitation(token: string) {
   const [found] = await db
-    .select({ email: invitations.email, role: invitations.role, business: workspaces.name })
+    .select({ email: invitations.email, role: invitations.role, business: workspaces.name, sender: memberships.role })
     .from(invitations)
     .innerJoin(workspaces, eq(workspaces.id, invitations.workspaceId))
+    .innerJoin(memberships, theSender())
     .where(and(eq(invitations.tokenHash, hash(token)), open()))
-  return found
+  return found && maySend(found.sender, found.role) ? found : undefined
 }
 
 /** Makes the signed-in person a member, if the invitation was sent to their confirmed email. Works once. */
 export async function acceptInvitation(token: string, user: { id: string; email: string; emailVerified: boolean }) {
   return db.transaction(async (tx) => {
-    const [found] = await tx.select().from(invitations).where(and(eq(invitations.tokenHash, hash(token)), open())).for('update')
-    if (!found || !user.emailVerified || found.email !== user.email.toLowerCase()) return null
+    const wanted = and(eq(invitations.tokenHash, hash(token)), open())
+    // The sender's membership is locked first, the same order as a role change, so the two cannot deadlock.
+    const [sender] = await tx.select({ role: memberships.role }).from(memberships).innerJoin(invitations, theSender()).where(wanted).for('share', { of: memberships })
+    const [found] = await tx.select().from(invitations).where(wanted).for('update')
+    if (!sender || !found || !maySend(sender.role, found.role) || !user.emailVerified || found.email !== user.email.toLowerCase()) return null
     await tx.insert(memberships).values({ workspaceId: found.workspaceId, userId: user.id, role: found.role }).onConflictDoNothing()
     await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, found.id))
     return found.workspaceId

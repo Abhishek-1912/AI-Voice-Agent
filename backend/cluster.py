@@ -68,13 +68,15 @@ class Beat:
         now = {record["sessionId"] for record in records}
         self.shared.forget(self.published - now)
         self.published = now
-        for record in self.shared.orphans():
-            event("call.adopted", callId=record["callId"], workspaceId=record["workspaceId"])
+        def keep(record):
             if not record["ended"]:
                 record = {**record, "ended": True, "state": "FAILED", "reason": "voice worker lost"}
             lifecycle.journal.write(record)
             self.published.add(record["sessionId"])
             lifecycle.news.set()
+
+        for record in self.shared.orphans(keep):
+            event("call.adopted", callId=record["callId"], workspaceId=record["workspaceId"])
 
     async def run(self):
         while True:

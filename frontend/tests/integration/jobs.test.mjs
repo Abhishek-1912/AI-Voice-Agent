@@ -75,6 +75,62 @@ describe('post-call jobs', { timeout: 200_000 }, () => {
     assert.equal((await call(row.id)).outcome, 'Asked for a visit')
   })
 
+  test('a job whose last step also fails still ends', async () => {
+    // The database refuses this one booking, so both the job and its give-up step fail.
+    await t.db.query(`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`)
+    await t.db.query(`create trigger refuse before insert on appointments for each row when (new.starts_at = '2031-01-01T05:00:00Z') execute function refuse()`)
+    const row = await report({ slot: '2031-01-01T05:00:00.000Z' })
+    const failed = await jobIs(row.id, 'failed')
+    assert.equal(failed.attempts, 3)
+    assert.equal((await call(row.id)).processing, 'done')
+  })
+
+  test('a job ends even when the call cannot be updated at all', async () => {
+    t.failSummaries(true)
+    const row = await t.savedCall(a)
+    await t.db.query(`create function refuse_save() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`)
+    await t.db.query(`create trigger refuse_save before update on calls for each row when (new.id = ${row.id} and new.processing = 'done') execute function refuse_save()`)
+    await t.report(t.endedEvent(a, row))
+    await jobIs(row.id, 'failed')
+    await t.db.query('drop trigger refuse_save on calls')
+    t.failSummaries(false)
+  })
+
+  test('one claim takes one job, whatever the database guesses about the table', async () => {
+    const calls = []
+    for (let i = 0; i < 6; i++) calls.push((await report()).id)
+    for (const id of calls) await jobIs(id, 'done')
+    await t.stopApp()
+    // The database last counted when the table held one job, which can lead it to plan the claim badly.
+    await t.db.query('create table aside as select * from jobs')
+    await t.db.query('delete from jobs')
+    await t.db.query('insert into jobs overriding system value select * from aside limit 1')
+    await t.db.query('analyze jobs')
+    await t.db.query('insert into jobs overriding system value select * from aside where id not in (select id from jobs)')
+    await t.db.query('drop table aside')
+    await t.db.query(`update jobs set status = 'queued', attempts = 0, run_after = now(), locked_at = null where call_id = any($1)`, [calls])
+    await t.startApp()
+    const left = async () => (await t.one(`select count(*)::int as n from jobs where call_id = any($1) and status <> 'done'`, [calls])).n
+    await t.waitFor(async () => (await left()) === 0, 'every job to finish', 30_000)
+  })
+
+  test('a job that keeps killing whatever runs it is not run for ever', async () => {
+    const row = await report()
+    await t.finished(row.id)
+    await t.db.query(`update jobs set status = 'running', attempts = 50, locked_at = now() - interval '10 minutes' where call_id = $1`, [row.id])
+    await jobIs(row.id, 'failed')
+  })
+
+  test('the real report replaces the booking made from a guess', async () => {
+    const row = await t.savedCall(a)
+    const booked = async () => (await t.rows('select starts_at from appointments where session_id = $1', [row.session_id])).map((r) => r.starts_at.toISOString())
+    await t.report(t.endedEvent(a, row, { state: 'FAILED', reason: 'voice worker lost', slot: '2027-05-03T10:00:00.000Z' }))
+    await t.finished(row.id)
+    assert.deepEqual(await booked(), ['2027-05-03T10:00:00.000Z'])
+    await t.report(t.endedEvent(a, row, { slot: '2027-05-04T11:00:00.000Z' }))
+    await t.waitFor(async () => (await booked()).join() === '2027-05-04T11:00:00.000Z', 'only the later booking')
+  })
+
   test('deleting the call takes its job with it', async () => {
     const row = await report()
     await t.finished(row.id)

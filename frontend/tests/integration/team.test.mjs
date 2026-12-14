@@ -171,8 +171,9 @@ describe('businesses stay apart', { timeout: 200_000 }, () => {
   })
 
   test('another business cannot change this team or use its invitations', async () => {
-    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), b)
-    await t.submit(await formWith('/app/team', a, member.userId, 'name="role"'), b, { role: 'owner' })
+    // Naming their own business, as a forger would, so it is the separation between businesses that refuses.
+    await t.submit(await formWith('/app/team', a, member.userId, 'Remove'), b, { org: String(b.id) })
+    await t.submit(await formWith('/app/team', a, member.userId, 'name="role"'), b, { org: String(b.id), role: 'owner' })
     assert.equal(await roleOf(a, member), 'member')
     assert.equal(await roleOf(b, member), undefined)
     assert.equal((await t.request('/app/team', { cookie: b.cookie })).text.includes(member.email), false)
@@ -235,5 +236,116 @@ describe('invitation emails are limited', { timeout: 100_000 }, () => {
     const sent = await t.mailFor('friend@example.test', 'You are invited')
     assert.match(JSON.stringify(sent), /Dr\. Reddy Dental/)
     assert.doesNotMatch(JSON.stringify(sent), /bad\.example|claim\.example|203\.0\.113/)
+  })
+})
+
+describe('an invitation is only as good as its sender', { timeout: 200_000 }, () => {
+  /** A business of its own, with a second person in it with the given role. */
+  async function teamWith(tag, role) {
+    const owner = await t.business(tag)
+    const other = await t.person(`${tag}-second`)
+    await accept(other, (await invite(owner, other.email, role)).path)
+    return { owner, other }
+  }
+  const waiting = (email) => count('select count(*)::int from invitations where email = $1 and accepted_at is null', [email])
+
+  test('removing the sender cancels what they sent', async () => {
+    const { owner, other } = await teamWith('eps', 'admin')
+    const guest = await t.person('eps-guest')
+    const { path } = await invite(other, guest.email, 'member')
+    const join = await formWith(path, guest, 'name="token"')
+    await t.submit(await formWith('/app/team', owner, other.userId, 'Remove'), owner)
+    assert.equal(await waiting(guest.email), 0)
+    assert.match((await t.request(path, { cookie: guest.cookie })).text, /no longer valid/)
+    await t.submit(join, guest)
+    assert.equal(await roleOf(owner, guest), undefined)
+  })
+
+  test('a demoted sender keeps only the invitations their new role could send', async () => {
+    const { owner, other } = await teamWith('zeta', 'owner')
+    await invite(other, 'future-admin@example.test', 'admin')
+    const guest = await t.person('zeta-guest')
+    const { path } = await invite(other, guest.email, 'member')
+    await t.submit(await formWith('/app/team', owner, other.userId, 'name="role"'), owner, { role: 'admin' })
+    assert.equal(await roleOf(owner, other), 'admin')
+    assert.equal(await waiting('future-admin@example.test'), 0)
+    await accept(guest, path)
+    assert.equal(await roleOf(owner, guest), 'member')
+  })
+
+  test('an invitation whose sender is no longer in the team cannot be accepted', async () => {
+    const { owner, other } = await teamWith('eta', 'admin')
+    const guest = await t.person('eta-guest')
+    const { path } = await invite(other, guest.email, 'member')
+    const join = await formWith(path, guest, 'name="token"')
+    // Gone by another road, such as deleting their account.
+    await t.db.query('delete from memberships where user_id = $1 and workspace_id = $2', [other.userId, owner.id])
+    assert.match((await t.request(path, { cookie: guest.cookie })).text, /no longer valid/)
+    await t.submit(join, guest)
+    assert.equal(await roleOf(owner, guest), undefined)
+  })
+})
+
+describe('a save goes to the business shown on the page, or nowhere', { timeout: 200_000 }, () => {
+  let both, first, second, oldTab, switched
+
+  before(async () => {
+    first = await t.business('theta')
+    second = await t.business('iota')
+    both = { ...first }
+    await t.db.query(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')`, [second.id, both.userId])
+    oldTab = { cookie: jar(both.cookie, `org=${first.id}`) }
+    switched = { cookie: jar(both.cookie, `org=${second.id}`) } // what another tab left behind
+  })
+
+  const both2 = async (query) => [(await t.one(query, [first.id])), (await t.one(query, [second.id]))]
+  const state = () =>
+    both2(`select
+      (select fees from workspaces where id = $1) as fees,
+      (select name from ai_callers where workspace_id = $1 order by id limit 1) as caller,
+      (select count(*)::int from ai_callers where workspace_id = $1) as callers,
+      (select count(*)::int from appointments where workspace_id = $1) as appointments,
+      (select count(*)::int from leads where workspace_id = $1) as leads,
+      (select count(*)::int from invitations where workspace_id = $1) as invitations,
+      (select deletion_requested_at from workspaces where id = $1) as deleting`)
+
+  const csv = () => new File(['name,phone\nImported,9876500009'], 'leads.csv', { type: 'text/csv' })
+  const cases = [
+    ['business info', '/app/business', ['name="fees"'], () => ({ fees: 'from the old tab' })],
+    ['an AI caller', '/app/agents', ['theta caller'], () => ({ name: 'renamed from the old tab' })],
+    ['an appointment', '/app/appointments', ['name="startsAt"'], () => ({ name: 'Old tab', startsAt: '2027-03-03T11:00' })],
+    ['imported leads', '/app/leads', ['type="file"'], () => ({ file: csv() })],
+    ['an invitation', '/app/team', ['name="email"'], () => ({ email: 'from-old-tab@example.test', role: 'member' })],
+    ['deleting the business', '/app/business', ['name="confirmName"'], () => ({ confirmName: 'Biz iota' })],
+  ]
+
+  for (const [what, page, parts, changes] of cases) {
+    test(`an old tab cannot change ${what}`, async () => {
+      const form = await formWith(page, oldTab, ...parts)
+      const before = await state()
+      const answer = await t.submit(form, switched, changes())
+      assert.deepEqual(await state(), before)
+      assert.match(answer.text, /switched business/)
+    })
+  }
+
+  test('a form that does not name a business is refused', async () => {
+    const form = await formWith('/app/business', oldTab, 'name="fees"')
+    const before = await state()
+    await t.submit({ ...form, fields: form.fields.filter(([name]) => name !== 'org') }, oldTab, { fees: 'no business named' })
+    assert.deepEqual(await state(), before)
+  })
+
+  test('the same forms work when the page and the choice agree', async () => {
+    await t.submit(await formWith('/app/business', switched, 'name="fees"'), switched, { fees: 'for iota' })
+    assert.equal((await t.one('select fees from workspaces where id = $1', [second.id])).fees, 'for iota')
+  })
+
+  test('starting a call or deleting from an old tab reaches nothing', async () => {
+    const lead = await t.one(`insert into leads (workspace_id, name, phone) values ($1, 'Stays', '+919876500010') returning id`, [first.id])
+    const call = await t.request('/api/live-call', { method: 'POST', cookie: switched.cookie, body: { action: 'offer', callerId: first.callerId, sdp: 'x' } })
+    assert.equal(call.status, 404)
+    assert.equal((await t.request(`/api/leads/${lead.id}`, { method: 'DELETE', cookie: switched.cookie })).status, 404)
+    assert.equal(await count('select count(*)::int from leads where id = $1', [lead.id]), 1)
   })
 })

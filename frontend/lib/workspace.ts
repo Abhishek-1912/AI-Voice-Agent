@@ -65,3 +65,14 @@ export const requireWorkspace = cache(async () => {
 
   return { id: current.id, name: current.name, role: current.role as Role, userId, userName: name, organizations: mine }
 })
+
+export const SWITCHED = 'You switched business in another tab. Reload this page.'
+
+/**
+ * For changes. The choice of business is a cookie that every tab shares, so each form also says which business it
+ * was drawn for (OrgField). Returns nothing when the two differ: the change must then be refused.
+ */
+export async function workspaceFor(form: FormData) {
+  const workspace = await requireWorkspace()
+  return Number(form.get('org')) === workspace.id ? workspace : null
+}

@@ -6,6 +6,7 @@ import { formatDuration, formatINR, leadStages } from '@/lib/demo-data'
 import { getAiCallers, getCalls, getLeads } from '@/lib/db/queries'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function OverviewPage() {
   const workspace = await requireWorkspace()
@@ -36,6 +37,7 @@ export default async function OverviewPage() {
 
   return (
     <>
+      <SameBusiness id={workspace.id} />
       <PageHeader
         title={`Hello, ${workspace.userName}`}
         description={workspace.name}

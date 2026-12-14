@@ -33,6 +33,25 @@ Redis, only if its data is lost (it holds only calls in progress and unsent repo
 
 The volume name starts with the project's folder name; check it with `docker volume ls`.
 
+Database passwords and the Redis password reach the backup tools through their environment, never as part of a
+command.
+
+## A voice service that is gone for good
+
+Its calls are closed by another service on its own. Deleting one of those recordings keeps being asked until the
+service is back. If it never will be, stop waiting for it, from a running voice service:
+
+    docker compose exec voice python retire_worker.py WORKER_ID
+
+(`WORKER_ID` is in the voice logs: look for `worker.away`.) It refuses while that service is running. Audio
+that had not yet reached storage is only on the lost server's disk: **if the disk is destroyed, that audio is gone**,
+and if the disk survives, wipe it.
+
+## An enquiry link that leaked
+
+Under Leads, an owner or admin can make a new link and either stop the old one at once or let it work for 24 more
+hours while websites and Zapier are updated.
+
 ## When something breaks
 
 | What happened | What recovers by itself | What you do |

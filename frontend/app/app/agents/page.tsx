@@ -9,9 +9,10 @@ import { can } from '@/lib/permissions'
 import { templates, type TemplateKey } from '@/lib/templates'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
+import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function AiCallersPage({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
-  const { role } = await requireWorkspace()
+  const { role, id: org } = await requireWorkspace()
   const edit = can(role, 'callers.edit')
   const callers = await getAiCallers()
   const { template } = await searchParams
@@ -19,6 +20,7 @@ export default async function AiCallersPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <SameBusiness id={org} />
       <PageHeader title="AI callers" description="Write what each AI caller should say and do." />
       {callers.map((c) => (
         <Panel
@@ -35,7 +37,7 @@ export default async function AiCallersPage({ searchParams }: { searchParams: Pr
           }
         >
           <fieldset disabled={!edit}>
-            <CallerForm values={c} />
+            <CallerForm org={org} values={c} />
           </fieldset>
           <TestCall callerId={c.id} />
         </Panel>
@@ -55,7 +57,7 @@ export default async function AiCallersPage({ searchParams }: { searchParams: Pr
             </Link>
           ))}
         </div>
-        <CallerForm key={`${key}-${callers.length}`} values={templates[key]} />
+        <CallerForm key={`${key}-${callers.length}`} org={org} values={templates[key]} />
       </Panel>
       )}
     </>

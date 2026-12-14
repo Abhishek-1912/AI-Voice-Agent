@@ -255,3 +255,22 @@ describe('deleting an account', { timeout: 200_000 }, () => {
     assert.equal(ownerless, 0)
   })
 })
+
+test('deletions that cannot be done now do not hold up the others', async () => {
+  // Two hundred the voice service refuses, queued before one it can do.
+  await t.db.query(`insert into pending_deletions (session_id, created_at) select 'stuck-' || n, now() - interval '1 day' from generate_series(1, 200) n`)
+  await t.db.query(`insert into pending_deletions (session_id) values ('00000000-0000-0000-0000-00000000abcd')`)
+  await t.report({ type: 'maintenance' })
+  await t.waitFor(async () => (await t.rows(`select 1 from pending_deletions where session_id like '00000000-%abcd'`)).length === 0, 'the good one', 30_000)
+})
+
+test('a deletion that was tried goes to the back of the queue, even if no answer came', async () => {
+  const session = '00000000-0000-0000-0000-00000000beef'
+  await t.stopVoice()
+  await t.db.query('insert into pending_deletions (session_id) values ($1)', [session])
+  await t.report({ type: 'maintenance' })
+  const tried = () => t.one('select attempts, last_tried_at from pending_deletions where session_id = $1', [session])
+  await t.waitFor(async () => (await tried())?.attempts === 1, 'the attempt to be noted', 30_000)
+  assert.ok((await tried()).last_tried_at)
+  await t.startVoice('a')
+})

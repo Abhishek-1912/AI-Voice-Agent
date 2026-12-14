@@ -88,7 +88,32 @@ class SharedState(unittest.TestCase):
         self.two.grace_seconds = 0
         self.assertEqual(self.two.orphans(), [record])
         self.assertEqual(self.two.orphans(), [])
-        self.assertEqual(self.two.owner("a"), "two")
+        self.assertEqual(self.two.owner("a"), "one")  # the files are still where the call ran
+
+    def test_a_call_that_could_not_be_saved_is_taken_over_again(self):
+        record = {"sessionId": "a", "ended": False}
+        self.one.publish([record])
+        self.two.grace_seconds = 0
+
+        def full_disk(record):
+            raise OSError("no space")
+
+        with self.assertRaises(OSError):
+            self.two.orphans(full_disk)
+        kept = []
+        self.assertEqual(self.two.orphans(kept.append), [record])
+        self.assertEqual(kept, [record])
+
+    def test_a_service_that_is_gone_for_good_can_be_retired(self):
+        self.one.beat(active=0)
+        self.one.publish([{"sessionId": "a", "ended": True}])
+        self.two.publish([{"sessionId": "b", "ended": True}])
+        with self.assertRaises(ValueError):
+            self.two.retire("one")  # it is alive
+        self.one.redis.delete("vaani:worker:one")
+        self.assertEqual(self.two.retire("one"), 1)
+        self.assertIsNone(self.two.owner("a"))
+        self.assertEqual(self.two.owner("b"), "two")
 
     def test_a_silent_service_is_only_taken_over_after_staying_silent(self):
         record = {"sessionId": "a", "ended": False}
