@@ -4,6 +4,7 @@ import { db, pool } from '@/lib/db'
 import { aiCallers, calls } from '@/lib/db/schema'
 import { voice } from '@/lib/voice'
 import { changedSections, type AgentConfig } from './config'
+import { fill, listItems, withKnowledge } from './knowledge'
 
 export type Agent = typeof aiCallers.$inferSelect
 export type Version = { id: number; number: number; note: string; config: AgentConfig; createdAt: Date; by: string }
@@ -25,7 +26,8 @@ export async function listAgents(workspaceId: number, archived: boolean) {
     `select a.id, v.config, a.draft from ai_callers a join agent_versions v on v.id = a.published_version_id where a.workspace_id = $1`,
     [workspaceId],
   )
-  const changed = new Set(live.filter((r) => changedSections(r.config, r.draft).length).map((r) => r.id))
+  const library = await listItems(pool, workspaceId)
+  const changed = new Set(live.filter((r) => changedSections(r.config, fill(r.draft, library)).length).map((r) => r.id))
   return agents.map((agent) => {
     const week = recent.find((r) => r.id === agent.id)
     return { ...agent, unpublished: changed.has(agent.id), calls: week?.calls ?? 0, minutes: Math.ceil((week?.seconds ?? 0) / 60) }
@@ -43,7 +45,8 @@ export async function getAgent(workspaceId: number, id: number) {
     [agent.id],
   )
   const live = versions.find((v) => v.id === agent.publishedVersionId)
-  return { agent, versions, live }
+  // The screens compare and show the draft with today's text of the items it uses.
+  return { agent: { ...agent, draft: await withKnowledge(pool, workspaceId, agent.draft) }, versions, live }
 }
 
 /** The voices the speech provider offers, or null when the voice service cannot be asked. */

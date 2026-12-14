@@ -76,13 +76,12 @@ describe('editing, publishing and the states', { timeout: 200_000 }, () => {
     assert.doesNotMatch((await open(`/app/agents/${a.callerId}`)).text, /Unpublished changes/)
   })
 
-  test('instructions, rules, details and call length are saved', async () => {
+  test('instructions, rules and call length are saved', async () => {
     await send(a.callerId, 'instructions', 'name="instructions"', {
-      instructions: 'Line one.\r\nLine two.', always: 'Confirm the name\r\n\r\nBe brief', never: 'Promise a price', collect: 'Name, City', minutes: '3',
+      instructions: 'Line one.\r\nLine two.', always: 'Confirm the name\r\n\r\nBe brief', never: 'Promise a price', minutes: '3',
     })
     const { draft } = await agent(a.callerId)
     assert.deepEqual([draft.instructions, draft.rules.always, draft.rules.never, draft.maxCallSeconds], ['Line one.\nLine two.', ['Confirm the name', 'Be brief'], ['Promise a price'], 180])
-    assert.deepEqual(draft.fields.map((f) => f.label), ['Name', 'City'])
   })
 
   test('the chosen voice and speed reach the speech service', async () => {

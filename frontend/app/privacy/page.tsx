@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Privacy notice — Vaani' }
 const sections = (days: number) => [
   {
     heading: 'What we collect',
-    body: 'When you ask for a demo: your name, email, business name, phone number and expected calls. When you have an account: your name, email and business details. When the service is used: the contacts a business adds or sends in, appointments, and for each call a recording, transcript, summary and the details taken from it.',
+    body: 'When you ask for a demo: your name, email, business name, phone number and expected calls. When you have an account: your name, email and business details. When the service is used: the contacts a business adds or sends in, appointments, the notes and answers a business writes for its AI employees, and for each call a recording, transcript, summary, the details taken from it and any request to be called back.',
   },
   {
     heading: 'Why we use it',

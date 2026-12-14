@@ -31,8 +31,12 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
   );
   const [logging, setLogging] = useState(false);
   const [filter, setFilter] = useState<"All" | "Inbound" | "Outbound">("All");
-  const list = calls.filter((c) => filter === "All" || c.direction === filter);
-  const call = calls.find((c) => c.id === selectedId) ?? calls[0];
+  const [employee, setEmployee] = useState("");
+  const employees = [...new Map(calls.flatMap((c) => (c.agentId ? [[c.agentId, c.agent] as const] : [])))];
+  const list = calls.filter(
+    (c) => (filter === "All" || c.direction === filter) && (!employee || c.agentId === Number(employee)),
+  );
+  const call = list.find((c) => c.id === selectedId) ?? list[0] ?? calls[0];
 
   const toolbar = logging ? (
     <LogCallForm org={org} onDone={() => setLogging(false)} />
@@ -84,6 +88,24 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
               </button>
             ))}
           </div>
+          {employees.length > 0 && (
+            <div className="border-b border-border p-2">
+              <select
+                value={employee}
+                onChange={(event) => setEmployee(event.target.value)}
+                aria-label="Filter by AI employee"
+                className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+              >
+                <option value="">All AI employees</option>
+                {employees.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {!list.length && <p className="p-4 text-sm text-muted-foreground">No calls match.</p>}
           <ul className="divide-y divide-border">
             {list.map((c) => (
               <li key={c.id}>
@@ -148,10 +170,16 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                     {call.agentVersion}
                   </p>
                 </div>
-                <Badge tone={statusTone(call.status)} className="text-sm">
-                  {call.outcome}
-                </Badge>
+                <div className="flex flex-wrap gap-2">
+                  {call.qualified && <Badge tone="primary">Qualified</Badge>}
+                  <Badge tone={statusTone(call.status)} className="text-sm">
+                    {call.outcome}
+                  </Badge>
+                </div>
               </div>
+              {call.handoffReason && (
+                <p className="rounded-lg border border-border p-3 text-sm">{`Call back requested: ${call.handoffReason}.`}</p>
+              )}
               <dl className="grid grid-cols-2 gap-4 rounded-lg bg-muted p-4 font-mono text-xs md:grid-cols-4">
                 <div>
                   <dt className="text-muted-foreground">Started</dt>

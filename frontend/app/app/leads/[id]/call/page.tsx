@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation'
 import { buttonVariants } from '@/components/ui/button'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { TestCall } from '@/components/workspace/test-call'
-import { db } from '@/lib/db'
+import { channelAgent } from '@/lib/agents/channels'
+import { db, pool } from '@/lib/db'
 import { leads } from '@/lib/db/schema'
 import { getAiCallers } from '@/lib/db/queries'
 import { cn } from '@/lib/utils'
@@ -26,7 +27,8 @@ export default async function CallLeadPage({
 
   const callers = (await getAiCallers()).filter((c) => c.status === 'published')
   const wanted = Number((await searchParams).caller)
-  const caller = callers.find((c) => c.id === wanted) ?? callers[0]
+  const first = await channelAgent(pool, workspace.id, 'browser')
+  const caller = callers.find((c) => c.id === wanted) ?? callers.find((c) => c.id === first) ?? callers[0]
   const blocked =
     lead.stage === 'Do Not Contact'
       ? 'This person asked not to be contacted.'
@@ -51,6 +53,7 @@ export default async function CallLeadPage({
               {callers.map((c) => (
                 <Link
                   key={c.id}
+                  aria-current={c.id === caller.id ? 'true' : undefined}
                   href={`/app/leads/${lead.id}/call?caller=${c.id}`}
                   className={cn(buttonVariants({ variant: c.id === caller.id ? 'default' : 'outline', size: 'sm' }))}
                 >

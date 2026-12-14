@@ -2,6 +2,7 @@
 // of them at a time, tried again when it fails, and picked up again if the process running it dies.
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
 import { giveUpPostCall, postCall } from '@/lib/post-call'
 
@@ -9,6 +10,8 @@ export type Job = { id: number; kind: string; workspaceId: number; callId: numbe
 
 const handlers: Record<string, { run: (job: Job) => Promise<void>; giveUp: (job: Job) => Promise<void> }> = {
   post_call: { run: postCall, giveUp: giveUpPostCall },
+  // The request stays on the call, so there is nothing to tidy up when the email cannot be sent.
+  handoff_mail: { run: handoffMail, giveUp: async () => {} },
 }
 
 const setting = (name: string, fallback: number) => Number(process.env[name]) || fallback

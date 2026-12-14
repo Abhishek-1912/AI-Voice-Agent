@@ -1,7 +1,8 @@
 import 'server-only'
 import { desc, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aiCallers, calls, leads } from '@/lib/db/schema'
+import { clockTime } from '@/lib/hours'
+import { aiCallers, calls, leads, workspaces } from '@/lib/db/schema'
 import { requireWorkspace } from '@/lib/workspace'
 import { activeStates } from '@/lib/call-state'
 import type { CallRecord, Lead, LeadStage } from '@/lib/demo-data'
@@ -47,6 +48,9 @@ export async function getCalls(): Promise<CallRecord[]> {
     direction: r.direction as CallRecord['direction'],
     agent: r.agent,
     agentVersion: r.agentVersion,
+    agentId: r.aiCallerId,
+    qualified: r.qualified,
+    handoffReason: r.handoffReason,
     language: r.language,
     durationSec: r.durationSec,
     status: r.status as CallRecord['status'],
@@ -65,4 +69,10 @@ export async function getCalls(): Promise<CallRecord[]> {
 export async function getAiCallers() {
   const { id } = await requireWorkspace()
   return db.select().from(aiCallers).where(eq(aiCallers.workspaceId, id)).orderBy(desc(aiCallers.updatedAt), desc(aiCallers.id))
+}
+
+/** "9:00 AM to 9:00 PM", for the screens that say when appointments can be booked. */
+export async function workingHours(workspaceId: number) {
+  const [row] = await db.select({ opens: workspaces.opens, closes: workspaces.closes }).from(workspaces).where(eq(workspaces.id, workspaceId))
+  return `${clockTime(row.opens)} to ${clockTime(row.closes)}`
 }

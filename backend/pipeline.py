@@ -51,7 +51,9 @@ class Guard(FrameProcessor):
 
     def __init__(self, language, call, spec=None, **kwargs):
         super().__init__(**kwargs)
-        self.spec = spec or SimpleNamespace(language_code=language, capabilities=SimpleNamespace(booking=True))
+        self.spec = spec or SimpleNamespace(
+            language_code=language, capabilities=SimpleNamespace(booking=True), handoff=SimpleNamespace(enabled=False)
+        )
         self.call = call
         self.speaking = False
         self.cut_off = None  # what we were saying when the caller interrupted
@@ -89,7 +91,9 @@ class Guard(FrameProcessor):
             datetime.now(rules.IST),
             lambda *args: providers.load("llm").complete(*args),
         )
-        self.call.update({key: state[key] for key in ("slot", "offered", "refused", "others") if key in state})
+        if state.get("handoff") and not self.call.get("handoff"):
+            self.call["handoffAt"] = datetime.now(timezone.utc).isoformat()
+        self.call.update({key: state[key] for key in ("slot", "offered", "refused", "others", "handoff") if key in state})
         if isinstance(decided, turn.Say):
             self.call["saying"] = decided.text
             await self.push_frame(TTSSpeakFrame(decided.text))

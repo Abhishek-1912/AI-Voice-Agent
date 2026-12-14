@@ -78,3 +78,14 @@ test('a different kind of line ending is not a change', () => {
   const before = { ...sample(), instructions: 'One.\r\nTwo.' }
   assert.deepEqual(changedSections(before, { ...before, instructions: 'One.\nTwo.' }), [])
 })
+
+test('qualification and handoff need to say when', () => {
+  assert.ok(errorsOf((c) => ((c.capabilities.qualification = true), c.fields.forEach((f) => (f.required = false)))).capabilities)
+  assert.ok(errorsOf((c) => (c.handoff = { enabled: true, onRequest: false, topics: [], message: '', notifyUserId: null })).handoff)
+})
+
+test('the text of the knowledge decides whether it changed', () => {
+  const before = { ...sample(), knowledge: [{ title: 'a', content: 'b' }] }
+  assert.deepEqual(changedSections(before, { ...before, knowledgeIds: [7] }), [])
+  assert.deepEqual(changedSections(before, { ...before, knowledge: [{ title: 'a', content: 'c' }] }), ['Knowledge'])
+})

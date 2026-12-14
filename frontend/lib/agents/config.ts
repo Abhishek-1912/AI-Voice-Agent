@@ -148,6 +148,10 @@ export function parseConfig(value: unknown): ParsedConfig {
       return seconds
     }),
   }
+  if (config.capabilities?.qualification && config.fields && !config.fields.some((f) => f.required))
+    errors.capabilities = 'Mark at least one question as required, or switch off qualified leads'
+  if (config.handoff?.enabled && !config.handoff.onRequest && !config.handoff.topics.length)
+    errors.handoff = 'Choose when to hand a call to a person, or switch handoff off'
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, config }
 }
 
@@ -188,9 +192,14 @@ export const sections: Section[] = [
   ['Never', (c) => c.rules.never, (c) => c.rules.never.join('\n')],
   ['Details to collect', (c) => c.fields, (c) => c.fields.map((f) => f.label).join(', ')],
   ['Longest call', (c) => c.maxCallSeconds, (c) => `${c.maxCallSeconds / 60} minutes`],
-  ['Knowledge', (c) => [c.knowledge, c.knowledgeIds], (c) => c.knowledge.map((k) => k.title).join(', ')],
+  same('Knowledge', (c) => c.knowledge.map((k) => `${k.title}: ${k.content}`).join('\n')),
   ['Booking and lead questions', (c) => c.capabilities, (c) => (c.capabilities.booking ? 'Books appointments' : 'No booking')],
-  ['Handoff', (c) => c.handoff, (c) => (c.handoff.enabled ? 'On' : 'Off')],
+  [
+    'Handoff',
+    (c) => c.handoff,
+    ({ handoff: h }) =>
+      h.enabled ? ['On', h.onRequest && 'when asked for a person', h.topics.length && `topics: ${h.topics.join(', ')}`, h.message].filter(Boolean).join(' · ') : 'Off',
+  ],
 ]
 
 // Text saved by the earlier form ends lines with "\r\n". That alone is not a change.

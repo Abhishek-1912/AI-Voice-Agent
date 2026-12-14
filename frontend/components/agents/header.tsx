@@ -1,5 +1,5 @@
 // The state of an AI employee and what can be done to it, shown above every tab.
-import { moveAction, publishAction } from '@/app/actions/agents'
+import { copyAgentAction, moveAction, publishAction } from '@/app/actions/agents'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { DeleteButton } from '@/components/workspace/delete-button'
@@ -22,7 +22,21 @@ export function StatusBadge({ status }: { status: string }) {
 
 const moveLabels = { pause: 'Pause', resume: 'Resume', archive: 'Archive', restore: 'Restore' }
 
-export function AgentHeader({ org, agent, live, publishes, deletes }: { org: number; agent: Agent; live?: Version; publishes: boolean; deletes: boolean }) {
+export function AgentHeader({
+  org,
+  agent,
+  live,
+  publishes,
+  deletes,
+  copyTo,
+}: {
+  org: number
+  agent: Agent
+  live?: Version
+  publishes: boolean
+  deletes: boolean
+  copyTo: { id: number; name: string }[]
+}) {
   const changed = live ? changedSections(live.config, agent.draft) : []
   const unpublished = live ? changed.length > 0 : true
   const moves = (
@@ -83,6 +97,26 @@ export function AgentHeader({ org, agent, live, publishes, deletes }: { org: num
             </label>
             <Button type="submit" size="lg">
               Publish
+            </Button>
+          </ActionForm>
+        </details>
+      )}
+      {copyTo.length > 0 && (
+        <details className="rounded-xl border border-border bg-card">
+          <summary className="cursor-pointer px-5 py-3.5 text-sm font-semibold text-primary">Copy to another business</summary>
+          <ActionForm action={copyAgentAction} className="flex flex-col items-start gap-3 border-t border-border p-5 text-sm">
+            <input type="hidden" name="id" value={agent.id} />
+            <OrgField id={org} />
+            <p className="text-muted-foreground">Makes a draft there with these settings. Knowledge items and the person who is emailed are not copied.</p>
+            <select name="to" aria-label="Business" className="h-10 rounded-lg border border-input bg-card px-3 text-sm">
+              {copyTo.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <Button type="submit" variant="outline">
+              Copy
             </Button>
           </ActionForm>
         </details>
