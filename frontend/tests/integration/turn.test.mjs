@@ -54,6 +54,15 @@ describe('through a TURN server', { timeout: 200_000 }, () => {
     assert.deepEqual(stdout.trim().split('\n'), ['allowed', 'refused', 'refused', 'refused', 'refused'])
   })
 
+  test('the relay has room for every call the servers carry', async () => {
+    const server = (await ice(t, a)).json.iceServers.find((s) => String(s.urls).includes('turn:'))
+    const port = String(server.urls).match(/:(\d+)(\?|$)/)[1]
+    const backend = new URL('../../../backend/', import.meta.url).pathname.replaceAll('%20', ' ')
+    // Six calls of one business, each asking over two addresses from a computer with two networks, and more to spare.
+    const { stdout } = await promisify(execFile)(`${backend}.venv/bin/python`, ['tests/turn_peers.py', port, server.username, server.credential, '--many=48'], { cwd: backend, timeout: 30_000 })
+    assert.equal(stdout.trim(), '48')
+  })
+
   test('a call with only relayed paths connects and carries sound', async () => {
     const call = await relayed(t, a)
     assert.ok(call.addresses >= 1, 'the voice service offered no relay address')

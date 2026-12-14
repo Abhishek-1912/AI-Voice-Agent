@@ -228,12 +228,12 @@ describe('invitation emails are limited', { timeout: 100_000 }, () => {
     assert.equal((await invite(c, 'one-more@example.test', 'member')).path, undefined)
   })
 
-  test('a web address in the business name is left out of the email', async () => {
+  test('a business name cannot put a link in the email, and ordinary names stay readable', async () => {
     const d = await t.business('delta')
-    await t.rows(`update workspaces set name = 'A.K. Dental - win at http://bad.example/x or claim.example.com' where id = $1`, [d.id])
+    await t.rows(`update workspaces set name = 'Dr.Reddy Dental - win at http://bad.example/x or claim.example.com or 203.0.113.9/pay' where id = $1`, [d.id])
     await invite(d, 'friend@example.test', 'member')
     const sent = await t.mailFor('friend@example.test', 'You are invited')
-    assert.match(JSON.stringify(sent), /A\.K\. Dental/)
-    assert.doesNotMatch(JSON.stringify(sent), /bad\.example|claim\.example/)
+    assert.match(JSON.stringify(sent), /Dr\. Reddy Dental/)
+    assert.doesNotMatch(JSON.stringify(sent), /bad\.example|claim\.example|203\.0\.113/)
   })
 })

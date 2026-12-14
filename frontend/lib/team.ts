@@ -57,10 +57,14 @@ async function mayEmail(actor: Actor, email: string) {
   })
 }
 
-/** The name goes into an email from us, so it must not carry anyone's link. */
+/**
+ * The name goes into an email from us, so mail programs must not turn any of it into a link. Addresses with a
+ * scheme are removed; a space after each inner dot breaks the rest and leaves names such as "Dr.Reddy" readable.
+ */
 const withoutLinks = (name: string) =>
   name
-    .replace(/\S*(:\/\/|www\.)\S*|\S+\.[a-z]{2,}(\/\S*)?/gi, '')
+    .replace(/\S*(:\/\/|www\.)\S*/gi, '')
+    .replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, '. ')
     .replace(/\s+/g, ' ')
     .trim() || 'a business'
 
