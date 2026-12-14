@@ -50,9 +50,19 @@ def wants_person(line):
     return False
 
 
+# Devanagari and Telugu letters and vowel signs, which \w does not fully cover. The danda is punctuation.
+INDIC = "\u0900-\u0963\u0966-\u097F\u0C00-\u0C7F"
+HINDI_PLURALS = "(?:ें|ों|ओं|एं|एँ|याँ|यां|यों)?"
+
+
 def says(topic, line):
-    """English topics match whole words, plurals too. Indian languages add endings, so there the start is enough."""
-    pattern = rf"(?<!\w){re.escape(topic)}(?:e?s)?(?!\w)" if topic.isascii() else re.escape(topic)
+    """A topic is a whole word, plurals too. Telugu joins endings to a word, so there the start is enough."""
+    if topic.isascii():
+        pattern = rf"(?<!\w){re.escape(topic)}(?:e?s)?(?!\w)"
+    elif re.search("[\u0900-\u097F]", topic):
+        pattern = rf"(?<![{INDIC}]){re.escape(topic)}{HINDI_PLURALS}(?![{INDIC}])"
+    else:
+        pattern = rf"(?<![{INDIC}]){re.escape(topic)}"
     return bool(re.search(pattern, line, re.I))
 
 

@@ -66,6 +66,24 @@ function number(value: unknown, min: number, max: number) {
   return value
 }
 
+// Each part of the settings as the screen names it: the tab, then the field.
+const PARTS: Record<string, string> = {
+  name: 'Basics: “Name”',
+  role: 'Basics: “Role”',
+  language: 'Voice and personality: “Language”',
+  voice: 'Voice and personality: “Voice” or “Speed”',
+  greeting: 'Voice and personality: “First sentence”',
+  personality: 'Voice and personality: “How it should behave”',
+  instructions: 'Instructions and rules: “What should it do?”',
+  rules: 'Instructions and rules: “Always” or “Never”',
+  knowledge: 'Knowledge: the ticked items',
+  knowledgeIds: 'Knowledge: the ticked items',
+  fields: 'Booking and questions: the lead questions',
+  capabilities: 'Booking and questions',
+  handoff: 'Handoff',
+  maxCallSeconds: 'Instructions and rules: “Longest call”',
+}
+
 /** Checks settings from anywhere and returns a clean copy, or what is wrong with each part. */
 export function parseConfig(value: unknown): ParsedConfig {
   const errors: Record<string, string> = {}
@@ -76,7 +94,7 @@ export function parseConfig(value: unknown): ParsedConfig {
       return read(input[name])
     } catch (error) {
       if (!(error instanceof Invalid)) throw error
-      errors[name] = `${name} ${error.message}`
+      errors[name] = `${PARTS[name]} ${error.message}`
       return undefined as T
     }
   }
@@ -149,9 +167,9 @@ export function parseConfig(value: unknown): ParsedConfig {
     }),
   }
   if (config.capabilities?.qualification && config.fields && !config.fields.some((f) => f.required))
-    errors.capabilities = 'Mark at least one question as required, or switch off qualified leads'
+    errors.capabilities = 'Booking and questions: mark at least one question as required, or switch off qualified leads'
   if (config.handoff?.enabled && !config.handoff.onRequest && !config.handoff.topics.length)
-    errors.handoff = 'Choose when to hand a call to a person, or switch handoff off'
+    errors.handoff = 'Handoff: choose when to hand a call to a person, or switch handoff off'
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, config }
 }
 

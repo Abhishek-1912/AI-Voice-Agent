@@ -155,6 +155,21 @@ class Handoff(unittest.TestCase):
         ):
             self.assertEqual(self.turn(line, booking=False)[1].get("handoff"), "asked for a person", line)
 
+    def test_a_topic_in_an_indian_script_is_not_found_inside_another_word(self):
+        def said(topic, line):
+            return handoff_rules.says(topic, line)
+
+        for topic, line in (("आग", "आगे बताइए"), ("आग", "आगरा से बोल रहा हूँ"), ("आग", "चिराग जी"), ("కాలు", "సకాలంలో వస్తాను")):
+            self.assertFalse(said(topic, line), line)
+        for topic, line in (
+            ("आग", "यहाँ आग लगी है।"),
+            ("शिकायत", "मेरी शिकायतें सुनिए"),
+            ("शिकायत", "शिकायतों का क्या हुआ"),
+            ("रिफंड", "रिफंड, जल्दी"),
+            ("ఫిర్యాదు", "నా ఫిర్యాదులకు జవాబు"),
+        ):
+            self.assertTrue(said(topic, line), line)
+
     def test_an_english_topic_is_found_in_the_plural(self):
         self.assertEqual(self.turn("Do you give refunds?")[1]["handoff"], "topic: refund")
 

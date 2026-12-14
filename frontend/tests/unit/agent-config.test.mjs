@@ -89,3 +89,14 @@ test('the text of the knowledge decides whether it changed', () => {
   assert.deepEqual(changedSections(before, { ...before, knowledgeIds: [7] }), [])
   assert.deepEqual(changedSections(before, { ...before, knowledge: [{ title: 'a', content: 'c' }] }), ['Knowledge'])
 })
+
+test('what is wrong is said with the tab and the field as the screen names them', () => {
+  const config = configFromCaller({ name: 'Desk', language: 'English', greeting: 'Hi', instructions: 'Be polite', collect: '' })
+  const wrong = parseConfig({ ...config, instructions: '', greeting: '', maxCallSeconds: 5 })
+  assert.equal(wrong.ok, false)
+  assert.equal(wrong.errors.instructions, 'Instructions and rules: “What should it do?” is required')
+  assert.equal(wrong.errors.greeting, 'Voice and personality: “First sentence” is required')
+  assert.match(wrong.errors.maxCallSeconds, /^Instructions and rules: “Longest call” /)
+  const handoff = parseConfig({ ...config, handoff: { ...config.handoff, enabled: true, onRequest: false, topics: [] } })
+  assert.match(handoff.errors.handoff, /^Handoff: /)
+})

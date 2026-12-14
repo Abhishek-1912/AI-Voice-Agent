@@ -7,6 +7,7 @@ import { TextTest } from '@/components/agents/text-test'
 import { Basics, Capabilities, Channels, Handoff, Instructions, KnowledgeTab, Versions, VoiceTab } from '@/components/agents/tabs'
 import { buttonVariants } from '@/components/ui/button'
 import { Panel } from '@/components/workspace/primitives'
+import { Pending } from '@/components/workspace/pending'
 import { SameBusiness } from '@/components/workspace/same-business'
 import { TestCall } from '@/components/workspace/test-call'
 import { changedSections } from '@/lib/agents/config'
@@ -14,7 +15,7 @@ import { channelAgent } from '@/lib/agents/channels'
 import { listItems } from '@/lib/agents/knowledge'
 import { performance } from '@/lib/agents/performance'
 import { getAgent, listVoices } from '@/lib/agents/queries'
-import { listCases } from '@/lib/agents/test-cases'
+import { fingerprint, listCases } from '@/lib/agents/test-cases'
 import { pool } from '@/lib/db'
 import { workingHours } from '@/lib/db/queries'
 import { can } from '@/lib/permissions'
@@ -49,6 +50,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         {Object.entries(tabs).map(([key, label]) => (
           <Link key={key} href={`/app/agents/${agent.id}?tab=${key}`} scroll={false} aria-current={key === tab ? 'page' : undefined} className={cn(buttonVariants({ variant: key === tab ? 'default' : 'outline', size: 'sm' }))}>
             {label}
+            <Pending />
           </Link>
         ))}
       </nav>
@@ -93,7 +95,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
               </Panel>
             </>
           )}
-          {edit && <TestCases org={org} agentId={agent.id} revision={agent.draftRevision} cases={await listCases(org, agent.id)} />}
+          {edit && <TestCases org={org} agentId={agent.id} settings={await fingerprint(org, agent.id)} cases={await listCases(org, agent.id)} />}
         </>
       )}
     </>
