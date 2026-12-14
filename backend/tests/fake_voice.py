@@ -29,6 +29,7 @@ import live
 import logs
 import pipeline
 import rules
+from providers.sarvam import SarvamLLM
 
 EARLY = "words said over the opening"
 LATER = "I want to visit tomorrow at 5 pm"
@@ -106,6 +107,12 @@ def services(language, prompt, voice):
     return Hears(), Thinks(), Speaks(), None
 
 
+def complete(self, system, messages, max_tokens, temperature):
+    """The language model of a typed test: says back what it was given."""
+    return f"You said: {messages[-1]['content']}"
+
+
+SarvamLLM.complete = complete
 pipeline.build_services = services
 rules.summarize = summarize
 rules.asked_time = lambda history, now, complete: (now + timedelta(days=1)).replace(hour=17, minute=0, second=0, microsecond=0)

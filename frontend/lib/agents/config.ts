@@ -230,3 +230,9 @@ export function configFromCaller(caller: { name: string; language: string; greet
     maxCallSeconds: 600,
   }
 }
+
+/** The details to pick out of a call, as one line. A comma inside a question must not make it two. */
+export function collectOf(config: AgentConfig) {
+  const labels = config.fields.map((f) => f.label)
+  return labels.join(labels.some((l) => l.includes(',')) ? '; ' : ', ')
+}

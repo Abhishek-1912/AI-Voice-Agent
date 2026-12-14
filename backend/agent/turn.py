@@ -24,6 +24,11 @@ class Ask:
     notes: list = field(default_factory=list)
 
 
+def with_notes(message, notes):
+    """A copy of the caller's line telling the model what the rules found. It is never saved."""
+    return {**message, "content": f'{message["content"]}\n\n[System note, not said by the caller: {" ".join(notes)}]'}
+
+
 def decide_turn(history, state, spec, now, complete):
     """state belongs to the call (slot, booked, hours, refused, others, offered, handoff) and is updated here."""
     offered, state["offered"] = state.get("offered", False), False
@@ -67,6 +72,8 @@ def decide_turn(history, state, spec, now, complete):
         state["slot"] = None
         return Say(rules.WHICH_DAY[language])
     verdict, others = slots.check(wanted, state["booked"], now, state["hours"])
+    # For the test screen: the time the rules read, and what they found.
+    state["read"], state["verdict"] = slots.start_of(wanted).isoformat(), verdict
     if verdict != "free":
         state["refused"], state["slot"], state["others"] = wanted, None, others
         if verdict == "past":
