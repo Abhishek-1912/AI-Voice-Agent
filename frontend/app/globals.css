@@ -151,3 +151,44 @@ body:has(main[data-auth-card]) {
     opacity: 1;
   }
 }
+
+/* Marketing page motion. All of it stops for people who ask for reduced motion. */
+@keyframes float-y {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -10px; }
+}
+@keyframes glow-breathe {
+  from { opacity: 0.55; scale: 0.96; }
+  to { opacity: 0.95; scale: 1.04; }
+}
+@keyframes orbit-drift {
+  from { transform: translateY(5px) rotate(-1deg); }
+  to { transform: translateY(-7px) rotate(1deg); }
+}
+@keyframes orbit-spin {
+  to { rotate: 360deg; }
+}
+@keyframes core-breathe {
+  0%, 100% { scale: 1; box-shadow: 0 12px 32px #2563eb35, 0 0 0 10px #eff6ff; }
+  50% { scale: 1.05; box-shadow: 0 15px 38px #2563eb45, 0 0 0 14px #eff6ff; }
+}
+@keyframes hero-rise {
+  from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.hero-rise { animation: hero-rise 0.85s cubic-bezier(0.2, 0.75, 0.25, 1) both; }
+.float-y { animation: float-y 5s ease-in-out infinite; }
+.float-y-slow { animation: float-y 6s ease-in-out infinite reverse; }
+.glow-breathe { animation: glow-breathe 7s ease-in-out infinite alternate; }
+.orbit-drift { animation: orbit-drift 18s ease-in-out infinite alternate; }
+.orbit-spin { animation: orbit-spin 13s linear infinite; }
+.orbit-spin-back { animation: orbit-spin 17s linear infinite reverse; }
+.orbit-spin-slow { animation: orbit-spin 60s linear infinite; }
+.core-breathe { animation: core-breathe 3s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-rise, .float-y, .float-y-slow, .glow-breathe, .orbit-drift,
+  .orbit-spin, .orbit-spin-back, .orbit-spin-slow, .core-breathe {
+    animation: none;
+  }
+}

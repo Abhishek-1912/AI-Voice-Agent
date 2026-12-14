@@ -1,5 +1,8 @@
 import { SiteHeader } from '@/components/marketing/site-header'
 import { Hero } from '@/components/marketing/hero'
+import { CallJourney } from '@/components/marketing/call-journey'
+import { CapabilitiesSection } from '@/components/marketing/capabilities-section'
+import { IntegrationsSection } from '@/components/marketing/integrations-section'
 import { ProductSection } from '@/components/marketing/product-section'
 import { IndustriesSection } from '@/components/marketing/industries-section'
 import { LanguagesSection } from '@/components/marketing/languages-section'
@@ -14,9 +17,12 @@ export default function HomePage() {
       <SiteHeader />
       <main>
         <Hero />
+        <CallJourney />
+        <CapabilitiesSection />
         <ProductSection />
         <IndustriesSection />
         <LanguagesSection />
+        <IntegrationsSection />
         <PricingSection />
         <TrustSection />
         <DemoSection />

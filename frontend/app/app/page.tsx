@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { AlertTriangle, ArrowUpRight, Bot, CheckCircle2, Circle, Clock3, IndianRupee, PhoneCall, Users } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
+import { CallsChart } from '@/components/workspace/calls-chart'
+import { callsByDay } from '@/lib/analytics'
 import { Badge, PageHeader, Panel, statusTone } from '@/components/workspace/primitives'
 import { formatDuration, formatINR, leadStages } from '@/lib/demo-data'
 import { getAiCallers, getCalls, getLeads } from '@/lib/db/queries'
@@ -10,7 +12,7 @@ import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function OverviewPage() {
   const workspace = await requireWorkspace()
-  const [all, leads, calls] = await Promise.all([getAiCallers(), getLeads(), getCalls()])
+  const [all, leads, calls, days] = await Promise.all([getAiCallers(), getLeads(), getCalls(), callsByDay(workspace.id)])
   const callers = all.filter((c) => c.status !== 'archived')
 
   const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
@@ -78,6 +80,17 @@ export default async function OverviewPage() {
           <p className="mt-auto text-xs text-signal">Payments are not built yet</p>
         </div>
       </div>
+
+      <Panel
+        title="Calls in the last 7 days"
+        action={
+          <Link href="/app/analytics" className="flex items-center gap-1 text-xs text-primary hover:underline">
+            Analytics <ArrowUpRight className="size-3" aria-hidden="true" />
+          </Link>
+        }
+      >
+        <CallsChart days={days} />
+      </Panel>
 
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <Panel title="Leads by stage">
