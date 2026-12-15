@@ -52,10 +52,11 @@ type Props = {
   userName: string
   organizations: { id: number; name: string }[]
   showBilling: boolean
+  showAdmin: boolean
   showActivity: boolean
 }
 
-export function AppSidebar({ workspaceId, businessName, userName, organizations, showBilling, showActivity }: Props) {
+export function AppSidebar({ workspaceId, businessName, userName, organizations, showBilling, showAdmin, showActivity }: Props) {
   const pathname = usePathname()
   return (
     <aside className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:h-dvh md:w-64 md:border-r md:border-b-0">
@@ -129,6 +130,11 @@ export function AppSidebar({ workspaceId, businessName, userName, organizations,
         <Link href="/account" className="mr-3 text-xs underline-offset-4 hover:underline">
           Account
         </Link>
+        {showAdmin && (
+          <Link href="/admin" className="mr-3 text-xs underline-offset-4 hover:underline">
+            Admin
+          </Link>
+        )}
         <button
           type="button"
           onClick={async () => {
