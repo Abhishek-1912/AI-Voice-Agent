@@ -17,6 +17,13 @@ export default async function LeadsPage() {
       <PageHeader
         title="Leads"
         description="Your contacts, with their stage and consent."
+        actions={
+          can(role, 'data.export') && (
+            <a href="/api/export/leads" download className="inline-flex h-9 items-center rounded-lg border border-input bg-card px-3 text-sm font-medium hover:bg-muted">
+              Download CSV
+            </a>
+          )
+        }
       />
       <LeadsTable org={org} business={name} leads={leads} canImport={can(role, 'leads.import')} canDelete={can(role, 'data.delete')} />
       {can(role, 'webhook.view') && <WebhookLink />}
