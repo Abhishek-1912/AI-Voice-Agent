@@ -22,6 +22,9 @@ export const workspaces = pgTable('workspaces', {
   closes: integer('closes').notNull().default(1260),
   closedDays: integer('closed_days').notNull().default(0),
   emailAlerts: boolean('email_alerts').notNull().default(true),
+  reminderHours: integer('reminder_hours'),
+  morningSummary: boolean('morning_summary').notNull().default(false),
+  summarySentOn: date('summary_sent_on'),
   plan: text('plan').notNull().default('free'),
   // This business's own numbers, in place of its plan's.
   maxConcurrent: integer('max_concurrent'),
@@ -187,6 +190,8 @@ export const appointments = pgTable('appointments', {
   startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
   status: text('status').notNull().default('Requested'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  reminderTries: integer('reminder_tries').notNull().default(0),
 })
 
 export const usageEvents = pgTable('usage_events', {

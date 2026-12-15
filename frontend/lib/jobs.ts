@@ -2,6 +2,7 @@
 // of them at a time, tried again when it fails, and picked up again if the process running it dies.
 import { sql } from 'drizzle-orm'
 import { alertMail } from '@/lib/alert-mail'
+import { runAutomations } from '@/lib/automations'
 import { db } from '@/lib/db'
 import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
@@ -66,7 +67,7 @@ async function run(job: Job) {
 /** A failure whose message is safe to keep and log. */
 export class JobError extends Error {}
 
-const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval> }
+const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval>; automationTimer?: ReturnType<typeof setInterval> }
 
 /** Starts working through the due jobs without waiting for them. */
 export function kickJobs() {
@@ -93,4 +94,7 @@ export function startJobRunner() {
   if (process.env.JOBS === 'off' || state.jobTimer) return
   state.jobTimer = setInterval(kickJobs, setting('JOB_POLL_MS', 2000))
   state.jobTimer.unref()
+  // The workflow rules (reminders and the morning summary) are looked at once a minute.
+  state.automationTimer = setInterval(() => void runAutomations(), setting('AUTOMATION_POLL_MS', 60_000))
+  state.automationTimer.unref()
 }
