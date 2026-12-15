@@ -13,7 +13,17 @@ export default async function CallsPage() {
   return (
     <>
       <SameBusiness id={org} />
-      <PageHeader title="Calls" description="What was said in each call, with a short summary and the details collected." />
+      <PageHeader
+        title="Calls"
+        description="What was said in each call, with a short summary and the details collected."
+        actions={
+          can(role, 'data.export') && (
+            <a href="/api/export/calls" download className="inline-flex h-9 items-center rounded-lg border border-input bg-card px-3 text-sm font-medium hover:bg-muted">
+              Download CSV
+            </a>
+          )
+        }
+      />
       <CallExplorer org={org} calls={calls} canDelete={can(role, 'data.delete')} />
     </>
   )
