@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import type { FormState } from '@/app/actions/workspace'
+import { record } from '@/lib/activity'
 import { agentLanguages, configFromCaller, MAX_FIELDS, type AgentConfig, type AgentLanguage } from '@/lib/agents/config'
 import { assignChannel, copyAgent } from '@/lib/agents/channels'
 import * as lifecycle from '@/lib/agents/lifecycle'
@@ -42,12 +43,20 @@ async function actorFor(form: FormData) {
 
 type Answer = { ok: true } | { ok: false; error: string }
 
-async function answer(form: FormData, message: string, run: (actor: lifecycle.Actor, id: number) => Promise<Answer>): Promise<FormState> {
+/** What goes in the activity record: the change, with the name of the employee it was made to. */
+async function note(actor: lifecycle.Actor, id: number, action: string) {
+  const { rows } = await pool.query<{ name: string }>('select name from ai_callers where id = $1 and workspace_id = $2', [id, actor.workspaceId])
+  await record(actor.workspaceId, actor.userId, action, rows[0]?.name ?? '')
+}
+
+async function answer(form: FormData, message: string, run: (actor: lifecycle.Actor, id: number) => Promise<Answer>, action?: string): Promise<FormState> {
   const actor = await actorFor(form)
   if (!actor) return { ok: false, error: SWITCHED }
   try {
-    const result = await run(actor, Number(form.get('id')) || 0)
+    const id = Number(form.get('id')) || 0
+    const result = await run(actor, id)
     if (!result.ok) return { ok: false, error: result.error }
+    if (action) await note(actor, id, action)
   } catch (error) {
     log('error', 'agent.change_failed', { error })
     return { ok: false, error: 'Could not save. Try again.' }
@@ -67,6 +76,7 @@ export async function createAgentAction(_prev: FormState, form: FormData): Promi
   const config = configFromCaller({ ...template, name: field(form, 'name'), language, greeting: template.greeting[language] })
   const created = await lifecycle.createAgent(pool, actor, { ...config, role: field(form, 'role') })
   if (!created.ok) return { ok: false, error: created.errors ? Object.values(created.errors).join('. ') : created.error }
+  await note(actor, created.id, 'Created an AI employee')
   revalidatePath('/app/agents', 'layout')
   redirect(`/app/agents/${created.id}`)
 }
@@ -119,25 +129,36 @@ export async function saveDraftAction(_prev: FormState, form: FormData): Promise
 }
 
 export async function publishAction(_prev: FormState, form: FormData): Promise<FormState> {
-  return answer(form, 'Published.', (actor, id) => lifecycle.publish(pool, actor, id, Number(form.get('revision')), field(form, 'note')))
+  return answer(form, 'Published.', (actor, id) => lifecycle.publish(pool, actor, id, Number(form.get('revision')), field(form, 'note')), 'Published an AI employee')
 }
 
-const moves = { pause: lifecycle.pause, resume: lifecycle.resume, archive: lifecycle.archive, restore: lifecycle.restore }
+const moves = {
+  pause: [lifecycle.pause, 'Paused an AI employee'],
+  resume: [lifecycle.resume, 'Resumed an AI employee'],
+  archive: [lifecycle.archive, 'Archived an AI employee'],
+  restore: [lifecycle.restore, 'Restored an AI employee'],
+} as const
 
 export async function moveAction(_prev: FormState, form: FormData): Promise<FormState> {
   const move = field(form, 'move')
   if (!Object.hasOwn(moves, move)) return { ok: false, error: 'Unknown action' }
-  return answer(form, 'Done.', (actor, id) => moves[move as keyof typeof moves](pool, actor, id))
+  const [run, action] = moves[move as keyof typeof moves]
+  return answer(form, 'Done.', (actor, id) => run(pool, actor, id), action)
 }
 
 export async function restoreVersionAction(_prev: FormState, form: FormData): Promise<FormState> {
-  return answer(form, 'Copied to the draft. Publish it to use it on calls.', (actor, id) =>
-    lifecycle.restoreVersion(pool, actor, id, Number(form.get('version')) || 0, Number(form.get('revision'))),
+  const version = Number(form.get('version')) || 0
+  return answer(
+    form,
+    'Copied to the draft. Publish it to use it on calls.',
+    (actor, id) => lifecycle.restoreVersion(pool, actor, id, version, Number(form.get('revision'))),
+    `Copied version ${version} to the draft`,
   )
 }
 
 export async function channelAction(_prev: FormState, form: FormData): Promise<FormState> {
-  return answer(form, 'Done.', (actor, id) => assignChannel(pool, actor, field(form, 'channel'), id, form.get('use') === '1'))
+  const use = form.get('use') === '1'
+  return answer(form, 'Done.', (actor, id) => assignChannel(pool, actor, field(form, 'channel'), id, use), use ? 'Put an AI employee on a channel' : 'Took an AI employee off a channel')
 }
 
 /** Copies an employee to another business this person may change. */
@@ -149,5 +170,6 @@ export async function copyAgentAction(_prev: FormState, form: FormData): Promise
   if (!to) return { ok: false, error: 'You cannot copy to that business.' }
   return answer(form, `Copied to ${to.name} as a draft. Switch to that business to finish and publish it.`, (actor, id) =>
     copyAgent(pool, actor, { workspaceId: to.id, userId: actor.userId, role: to.role }, id),
+    'Copied an AI employee to another business',
   )
 }

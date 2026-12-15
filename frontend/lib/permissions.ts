@@ -10,6 +10,7 @@ export const permissions = [
   'agents.publish',
   'leads.import',
   'data.delete',
+  'activity.view',
   'webhook.view',
   'webhook.rotate',
   'billing.view',
