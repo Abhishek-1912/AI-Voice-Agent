@@ -58,10 +58,12 @@ export type BusinessRow = {
   calls: number
   seconds: number
   paise: number
+  balance: number
+  price: number | null
 }
 
 async function businessRows(only?: number): Promise<BusinessRow[]> {
-  const { rows } = await db.execute<Omit<BusinessRow, 'paise'> & { paise: string }>(sql`
+  const { rows } = await db.execute<Omit<BusinessRow, 'paise' | 'balance'> & { paise: string; balance: string }>(sql`
     select w.id, w.name, w.plan,
       (select u.email from memberships m join "user" u on u.id = m.user_id
         where m.workspace_id = w.id and m.role = 'owner' order by m.created_at limit 1) as email,
@@ -75,11 +77,13 @@ async function businessRows(only?: number): Promise<BusinessRow[]> {
       (select count(*) from appointments where workspace_id = w.id)::int as appointments,
       (select count(*) from usage_events where workspace_id = w.id and ${thisMonth('started_at')})::int as calls,
       (select coalesce(sum(seconds), 0) from usage_events where workspace_id = w.id and ${thisMonth('started_at')})::int as seconds,
-      (select coalesce(sum(amount_paise), 0) from payments where workspace_id = w.id and voided_at is null) as paise
+      (select coalesce(sum(amount_paise), 0) from payments where workspace_id = w.id and voided_at is null) as paise,
+      (select coalesce(sum(amount_paise), 0) from wallet_entries where workspace_id = w.id) as balance,
+      w.price_paise_per_minute as price
     from workspaces w
     ${only === undefined ? sql`` : sql`where w.id = ${only}`}
     order by w.created_at desc limit 500`)
-  return rows.map((r) => ({ ...r, paise: Number(r.paise) }))
+  return rows.map((r) => ({ ...r, paise: Number(r.paise), balance: Number(r.balance) }))
 }
 
 export const allBusinesses = () => businessRows()
