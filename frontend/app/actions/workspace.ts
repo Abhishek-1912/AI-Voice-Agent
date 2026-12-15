@@ -64,6 +64,25 @@ export async function saveEmailAlerts(_prev: FormState, form: FormData): Promise
   return { ok: true, message: 'Saved' }
 }
 
+export async function saveWorkflows(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'business.edit')) return forbidden
+  const chosen = String(form.get('reminderHours') ?? '')
+  if (!['', '1', '2', '24'].includes(chosen)) return { ok: false, error: 'Choose Off, 1, 2 or 24 hours.' }
+  const hours = chosen ? Number(chosen) : null
+  const summary = form.get('morningSummary') === 'on'
+  const [was] = await db.select({ hours: workspaces.reminderHours, summary: workspaces.morningSummary }).from(workspaces).where(eq(workspaces.id, workspace.id))
+  // Switched on in the middle of a day, the first summary comes the next morning.
+  await db.execute(sql`
+    update workspaces set reminder_hours = ${hours}::int, morning_summary = ${summary},
+      summary_sent_on = case when ${summary} and not morning_summary then (now() at time zone 'Asia/Kolkata')::date else summary_sent_on end
+    where id = ${workspace.id}`)
+  if (was.hours !== hours || was.summary !== summary) await record(workspace.id, workspace.userId, 'Changed the workflow rules')
+  revalidatePath('/app/workflows')
+  return { ok: true, message: 'Saved' }
+}
+
 export async function saveBusinessInfo(_prev: FormState, form: FormData): Promise<FormState> {
   const workspace = await workspaceFor(form)
   if (!workspace) return switched
