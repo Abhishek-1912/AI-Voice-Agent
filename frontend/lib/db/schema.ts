@@ -21,6 +21,7 @@ export const workspaces = pgTable('workspaces', {
   opens: integer('opens').notNull().default(540),
   closes: integer('closes').notNull().default(1260),
   closedDays: integer('closed_days').notNull().default(0),
+  emailAlerts: boolean('email_alerts').notNull().default(true),
   plan: text('plan').notNull().default('free'),
   // This business's own numbers, in place of its plan's.
   maxConcurrent: integer('max_concurrent'),

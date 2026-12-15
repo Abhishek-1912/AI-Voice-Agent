@@ -1,6 +1,7 @@
 // The background job queue, kept in PostgreSQL. Every website process takes jobs from it; a job is run by one
 // of them at a time, tried again when it fails, and picked up again if the process running it dies.
 import { sql } from 'drizzle-orm'
+import { alertMail } from '@/lib/alert-mail'
 import { db } from '@/lib/db'
 import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
@@ -10,6 +11,8 @@ export type Job = { id: number; kind: string; workspaceId: number; callId: numbe
 
 const handlers: Record<string, { run: (job: Job) => Promise<void>; giveUp: (job: Job) => Promise<void> }> = {
   post_call: { run: postCall, giveUp: giveUpPostCall },
+  // The booking and the lead stay on the screens, so a lost email leaves nothing to tidy up.
+  alert_mail: { run: alertMail, giveUp: async () => {} },
   // The request stays on the call, so there is nothing to tidy up when the email cannot be sent.
   handoff_mail: { run: handoffMail, giveUp: async () => {} },
 }

@@ -47,7 +47,7 @@ describe('upgrading an old database', () => {
   after(drop)
 
   test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
-    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql[\s\S]*Applied 010_knowledge\.sql[\s\S]*Applied 011_skills\.sql[\s\S]*Applied 012_testing\.sql[\s\S]*Applied 014_admin\.sql/)
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql[\s\S]*Applied 010_knowledge\.sql[\s\S]*Applied 011_skills\.sql[\s\S]*Applied 012_testing\.sql[\s\S]*Applied 013_alerts\.sql[\s\S]*Applied 014_admin\.sql/)
     assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
     assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
     assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
@@ -70,6 +70,7 @@ describe('upgrading an old database', () => {
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
     assert.match(migrate('down', '--yes'), /Rolled back 014_admin\.sql/)
+    assert.match(migrate('down', '--yes'), /Rolled back 013_alerts\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 012_testing\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 011_skills\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 010_knowledge\.sql/)

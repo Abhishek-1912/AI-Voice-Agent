@@ -2,7 +2,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { collectOf, type AgentConfig } from '@/lib/agents/config'
 import { db } from '@/lib/db'
-import { agentVersions, aiCallers, appointments, calls, leads, workspaces } from '@/lib/db/schema'
+import { agentVersions, aiCallers, appointments, calls, jobs, leads, workspaces } from '@/lib/db/schema'
 import { JobError, type Job } from '@/lib/jobs'
 import { voice } from '@/lib/voice'
 
@@ -70,10 +70,15 @@ function qualifies(call: Call, result: Summary, config?: AgentConfig) {
 }
 
 async function save(job: Job, result: Summary, booking: string, qualified: boolean | null = null) {
-  await db
-    .update(calls)
-    .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done', qualified })
-    .where(mine(job))
+  await db.transaction(async (tx) => {
+    await tx
+      .update(calls)
+      .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done', qualified })
+      .where(mine(job))
+    // With the result, so a call that has one cannot lose its email. One per call; the job decides what it says.
+    if (qualified || booking)
+      await tx.insert(jobs).values({ kind: 'alert_mail', workspaceId: job.workspaceId, callId: job.callId }).onConflictDoNothing()
+  })
 }
 
 export async function postCall(job: Job) {

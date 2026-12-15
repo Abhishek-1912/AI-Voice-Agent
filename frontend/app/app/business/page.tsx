@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { connection } from 'next/server'
 import { deleteBusiness } from '@/app/actions/account'
+import { saveEmailAlerts } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field } from '@/components/workspace/form-fields'
@@ -28,6 +29,20 @@ export default async function BusinessPage() {
         <fieldset disabled={!can(workspace.role, 'business.edit')}>
           <BusinessForm org={workspace.id} name={row.name} address={row.address} fees={row.fees} info={row.info} opens={timeValue(row.opens)} closes={timeValue(row.closes)} closedDays={row.closedDays} />
         </fieldset>
+      </Panel>
+      <Panel title="Email alerts">
+        <ActionForm action={saveEmailAlerts} className="flex flex-col items-start gap-3 p-5">
+          <OrgField id={workspace.id} />
+          <fieldset disabled={!can(workspace.role, 'business.edit')} className="flex flex-col items-start gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="emailAlerts" defaultChecked={row.emailAlerts} />
+              Email the owners when a call books an appointment or finds a qualified lead
+            </label>
+            <Button type="submit" size="lg">
+              Save
+            </Button>
+          </fieldset>
+        </ActionForm>
       </Panel>
       {can(workspace.role, 'business.delete') && (
         <Panel title="Delete this business">
