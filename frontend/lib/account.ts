@@ -43,6 +43,11 @@ export async function deleteAccount(user: { id: string; email: string }, passwor
     }
     const email = user.email.toLowerCase()
     await tx.execute(sql`delete from invitations where lower(email) = ${email}`)
+    // The activity record keeps what happened, without the address.
+    await tx.execute(sql`
+      update activity set detail = 'a deleted account'
+      where action in ('Invited someone', 'Cancelled an invitation', 'Changed a role', 'Removed someone', 'Joined the team')
+        and lower(split_part(detail, ' ', 1)) = ${email}`)
     await tx.execute(sql`delete from demo_requests where lower(email) = ${email}`)
     await tx.execute(sql`delete from "verification" where lower(identifier) = ${email} or value = ${user.id}`)
     // Sessions, the password and memberships go with the user row.
