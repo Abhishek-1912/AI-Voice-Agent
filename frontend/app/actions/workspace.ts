@@ -47,6 +47,15 @@ function halfHour(value: string) {
   return Number(match[1]) * 60 + Number(match[2])
 }
 
+export async function saveEmailAlerts(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'business.edit')) return forbidden
+  await db.update(workspaces).set({ emailAlerts: form.get('emailAlerts') === 'on' }).where(eq(workspaces.id, workspace.id))
+  revalidatePath('/app/business')
+  return { ok: true, message: 'Saved' }
+}
+
 export async function saveBusinessInfo(_prev: FormState, form: FormData): Promise<FormState> {
   const workspace = await workspaceFor(form)
   if (!workspace) return switched
