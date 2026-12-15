@@ -1,14 +1,15 @@
 import { notFound } from 'next/navigation'
 import { connection } from 'next/server'
-import { setBlocked, setPlan } from '@/app/actions/admin'
-import { BusinessStatus, Numbers, Payments } from '@/components/admin/ui'
+import { giveCredit, setBlocked, setPlan, setPrice } from '@/app/actions/admin'
+import { BusinessStatus, Numbers, Payments, WalletHistory } from '@/components/admin/ui'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
-import { SelectField } from '@/components/workspace/form-fields'
+import { Field, SelectField } from '@/components/workspace/form-fields'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { oneBusiness, paymentList } from '@/lib/admin'
 import { PLANS } from '@/lib/limits'
 import { rupees } from '@/lib/money'
+import { historyOf, priceFor } from '@/lib/wallet'
 import { requireProductOwner } from '@/lib/product-owner'
 import { minutes } from '@/lib/usage'
 
@@ -31,6 +32,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           ['Minutes this month', minutes(business.seconds)],
           ['Calls this month', business.calls],
           ['Calls saved', business.allCalls],
+          ['Wallet balance', rupees(business.balance)],
           ['Paid so far', rupees(business.paise)],
           ['Team members', business.members],
           ['AI employees', business.agents],
@@ -61,6 +63,31 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           </ActionForm>
         </Panel>
       </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Panel title="Give free credit">
+          <ActionForm action={giveCredit} clearWhenSaved className="flex flex-wrap items-end gap-3 p-5">
+            <input type="hidden" name="business" value={business.id} />
+            <Field label="Amount in rupees" name="amount" inputMode="decimal" required placeholder="50" className="w-40" />
+            <Field label="Note (optional)" name="note" maxLength={80} className="w-56" />
+            <Button type="submit" size="lg">Give free credit</Button>
+          </ActionForm>
+        </Panel>
+        <Panel title="Price of a minute">
+          <ActionForm action={setPrice} className="flex flex-wrap items-end gap-3 p-5">
+            <input type="hidden" name="business" value={business.id} />
+            <Field
+              key={business.price}
+              label={`Rupees. Empty = standard (${rupees(priceFor(null))})`}
+              name="price"
+              inputMode="decimal"
+              defaultValue={business.price === null ? '' : String(business.price / 100)}
+              className="w-56"
+            />
+            <Button type="submit" size="lg">Save price</Button>
+          </ActionForm>
+        </Panel>
+      </div>
+      <WalletHistory rows={await historyOf(business.id, 30)} />
       <Payments rows={await paymentList(business.id)} />
     </>
   )

@@ -51,10 +51,19 @@ export function limitsFrom(
 }
 
 /** Seconds include the full length of calls still running, so they cannot be used twice. */
-export type Use = { orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }
+export type Use = {
+  orgConnecting: number
+  orgActive: number
+  totalActive: number
+  orgSeconds: number
+  totalSeconds: number
+  orgCalls: number
+  /** Seconds the wallet can still pay for, after the calls already running. Null when calls are not charged. */
+  walletSeconds?: number | null
+}
 
 /** Which limit refused. The server_ ones protect our servers and bill, and are the operator's to raise. */
-export type Limit = 'business_connecting' | 'business_lines' | 'business_calls' | 'business_minutes' | 'server_lines' | 'server_minutes'
+export type Limit = 'business_connecting' | 'business_lines' | 'business_calls' | 'business_minutes' | 'business_wallet' | 'server_lines' | 'server_minutes'
 
 export function decide(limits: Limits, use: Use): { ok: true; maxSeconds: number } | { ok: false; error: string; limit: Limit } {
   const no = (limit: Limit, error: string) => ({ ok: false as const, error, limit })
@@ -66,8 +75,10 @@ export function decide(limits: Limits, use: Use): { ok: true; maxSeconds: number
   if (use.orgCalls >= limits.orgDailyCalls) return no('business_calls', 'You reached the number of calls allowed today.')
   const mine = limits.orgDailySeconds - use.orgSeconds
   if (mine < MIN_CALL_SECONDS) return no('business_minutes', 'Today’s call minutes are used up. Try again tomorrow.')
+  const paid = use.walletSeconds ?? Infinity
+  if (paid < MIN_CALL_SECONDS) return no('business_wallet', 'Your wallet balance is too low for a call. Please ask us to add money.')
   const ours = limits.totalDailySeconds - use.totalSeconds
   if (ours < MIN_CALL_SECONDS)
     return no('server_minutes', 'Calling is paused for today: the service has reached its safety limit. Please try again tomorrow.')
-  return { ok: true, maxSeconds: Math.min(limits.maxCallSeconds, mine, ours) }
+  return { ok: true, maxSeconds: Math.min(limits.maxCallSeconds, mine, ours, paid) }
 }

@@ -74,3 +74,13 @@ test('calls that have not connected cannot be piled up to hold every line', () =
   assert.equal(decide(limits, { ...idle, orgActive: 5, orgConnecting: 1, totalActive: 5 }).ok, true)
   assert.equal(decide(limitsFrom({ ORG_MAX_CONNECTING: '10' }), { ...idle, orgActive: 3, orgConnecting: 3, totalActive: 3 }).ok, true)
 })
+
+test('the wallet limits a call to what it can pay for, and refuses when it cannot pay for the shortest call', () => {
+  const limits = limitsFrom({}, undefined)
+  assert.deepEqual(decide(limits, { ...idle, walletSeconds: 200 }), { ok: true, maxSeconds: 200 })
+  const refused = decide(limits, { ...idle, walletSeconds: 29 })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.limit, 'business_wallet')
+  assert.match(refused.error, /wallet/i)
+  assert.deepEqual(decide(limits, { ...idle, walletSeconds: null }), { ok: true, maxSeconds: 600 })
+})
