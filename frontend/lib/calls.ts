@@ -40,8 +40,11 @@ export async function createCall(
     // One lock for every business: some limits are shared, and two calls must not both take the last line.
     await tx.execute(sql`select pg_advisory_xact_lock(7301)`)
     await reapStaleCalls(tx)
-    const { rows: usable } = await tx.execute(sql`select 1 from workspaces where id = ${business.id} and deletion_requested_at is null`)
-    if (!usable.length) return { ok: false as const, error: 'This business is being deleted.' }
+    const {
+      rows: [usable],
+    } = await tx.execute<{ blocked: boolean }>(sql`select blocked_at is not null as blocked from workspaces where id = ${business.id} and deletion_requested_at is null`)
+    if (!usable) return { ok: false as const, error: 'This business is being deleted.' }
+    if (usable.blocked) return { ok: false as const, error: 'Calls are paused for your business. Please contact support.' }
     const {
       rows: [use],
     } = await tx.execute<{ orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }>(sql`

@@ -23,7 +23,7 @@ export async function chooseWorkspace(id: number) {
 
 const membershipsOf = (userId: string) =>
   db
-    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role, deleting: workspaces.deletionRequestedAt })
+    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role, deleting: workspaces.deletionRequestedAt, blocked: workspaces.blockedAt })
     .from(memberships)
     .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
     .where(eq(memberships.userId, userId))
@@ -63,7 +63,7 @@ export const requireWorkspace = cache(async () => {
   const chosen = Number((await cookies()).get(ORG_COOKIE)?.value)
   const current = mine.find((m) => m.id === chosen) ?? mine[0]
 
-  return { id: current.id, name: current.name, role: current.role as Role, userId, userName: name, organizations: mine }
+  return { id: current.id, name: current.name, role: current.role as Role, blocked: current.blocked !== null, userId, userName: name, organizations: mine }
 })
 
 export const SWITCHED = 'You switched business in another tab. Reload this page.'

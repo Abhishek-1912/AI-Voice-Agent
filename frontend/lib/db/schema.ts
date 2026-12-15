@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, date, integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
 
 import type { AgentConfig } from '../agents/config.ts'
 
@@ -27,6 +27,8 @@ export const workspaces = pgTable('workspaces', {
   dailyMinutes: integer('daily_minutes'),
   // Set while the business waits to be deleted. Nothing may use it then.
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
+  // Set by the product owner. A blocked business cannot start calls.
+  blockedAt: timestamp('blocked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -252,4 +254,17 @@ export const callEvents = pgTable('call_events', {
   state: text('state').notNull(),
   reason: text('reason').notNull().default(''),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const payments = pgTable('payments', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  amountPaise: integer('amount_paise').notNull(),
+  paidOn: date('paid_on').notNull(),
+  method: text('method').notNull(),
+  reference: text('reference').notNull().default(''),
+  provider: text('provider').notNull().default('manual'),
+  providerPaymentId: text('provider_payment_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  voidedAt: timestamp('voided_at', { withTimezone: true }),
 })
