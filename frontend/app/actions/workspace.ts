@@ -2,6 +2,7 @@
 
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { record } from '@/lib/activity'
 import { db } from '@/lib/db'
 import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
@@ -51,7 +52,14 @@ export async function saveEmailAlerts(_prev: FormState, form: FormData): Promise
   const workspace = await workspaceFor(form)
   if (!workspace) return switched
   if (!can(workspace.role, 'business.edit')) return forbidden
-  await db.update(workspaces).set({ emailAlerts: form.get('emailAlerts') === 'on' }).where(eq(workspaces.id, workspace.id))
+  const on = form.get('emailAlerts') === 'on'
+  // Nothing comes back when it was already set this way.
+  const [changed] = await db
+    .update(workspaces)
+    .set({ emailAlerts: on })
+    .where(and(eq(workspaces.id, workspace.id), ne(workspaces.emailAlerts, on)))
+    .returning({ id: workspaces.id })
+  if (changed) await record(workspace.id, workspace.userId, `Switched email alerts ${on ? 'on' : 'off'}`)
   revalidatePath('/app/business')
   return { ok: true, message: 'Saved' }
 }
@@ -60,6 +68,8 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
   const workspace = await workspaceFor(form)
   if (!workspace) return switched
   if (!can(workspace.role, 'business.edit')) return forbidden
+  const current = () => db.select().from(workspaces).where(eq(workspaces.id, workspace.id))
+  const [was] = await current()
   try {
     const opens = halfHour(text(form, 'opens', 5, true))
     const closes = halfHour(text(form, 'closes', 5, true))
@@ -81,6 +91,8 @@ export async function saveBusinessInfo(_prev: FormState, form: FormData): Promis
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not save' }
   }
+  const [now] = await current()
+  if (JSON.stringify(was) !== JSON.stringify(now)) await record(workspace.id, workspace.userId, 'Changed the business info')
   // The name is also shown in the sidebar.
   revalidatePath('/app', 'layout')
   revalidatePath('/app/appointments')
@@ -211,6 +223,7 @@ export async function rotateWebhook(_prev: FormState, form: FormData): Promise<F
   const keep = form.get('keep') === '24' ? 24 : 0
   if (!(await rotateWebhookKey(workspace.id, keep)))
     return { ok: false, error: 'The link before this one still works, and only one old link can be kept. Choose “stop the old one now”, or try again tomorrow.' }
+  await record(workspace.id, workspace.userId, 'Made a new webhook link')
   revalidatePath('/app/leads')
   return { ok: true, message: keep ? 'New link made. The old one works for 24 more hours.' : 'New link made. The old one has stopped.' }
 }
@@ -234,6 +247,7 @@ export async function importLeads(_prev: ImportState, form: FormData): Promise<I
           .onConflictDoNothing()
           .returning({ id: leads.id })
       : []
+    if (added.length) await record(workspace.id, workspace.userId, 'Imported leads', `${added.length} added`)
     revalidatePath('/app/leads')
     revalidatePath('/app')
     const duplicates = repeated + rows.length - added.length

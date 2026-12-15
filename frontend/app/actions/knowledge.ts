@@ -2,7 +2,8 @@
 
 import { revalidatePath } from 'next/cache'
 import type { FormState } from '@/app/actions/workspace'
-import { deleteItem, saveItem } from '@/lib/agents/knowledge'
+import { record } from '@/lib/activity'
+import { deleteItem, listItems, saveItem } from '@/lib/agents/knowledge'
 import { pool } from '@/lib/db'
 import { log } from '@/lib/log'
 import { SWITCHED, workspaceFor } from '@/lib/workspace'
@@ -17,11 +18,14 @@ export async function knowledgeAction(_prev: FormState, form: FormData): Promise
   const what = field(form, 'do')
   const id = what === 'new' ? undefined : Number(form.get('id')) || 0
   try {
+    // A deleted item's title has to be read while it is still there.
+    const title = what === 'delete' ? ((await listItems(pool, workspace.id)).find((item) => item.id === id)?.title ?? '') : field(form, 'title')
     const result =
       what === 'delete'
         ? await deleteItem(pool, actor, id!)
         : await saveItem(pool, actor, { id, kind: field(form, 'kind'), title: field(form, 'title'), content: field(form, 'content') })
     if (!result.ok) return result
+    await record(workspace.id, workspace.userId, `${what === 'delete' ? 'Deleted' : what === 'new' ? 'Added' : 'Changed'} knowledge`, title)
   } catch (error) {
     log('error', 'knowledge.change_failed', { error })
     return { ok: false, error: 'Could not save. Try again.' }

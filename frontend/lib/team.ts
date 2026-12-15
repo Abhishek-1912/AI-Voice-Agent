@@ -1,6 +1,7 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { record } from '@/lib/activity'
 import { db } from '@/lib/db'
 import { invitations, memberships, workspaces } from '@/lib/db/schema'
 import { sendMail } from '@/lib/mailer'
@@ -107,20 +108,23 @@ export async function invite(actor: Actor, address: string, role: string): Promi
     await db.delete(invitations).where(eq(invitations.tokenHash, hash(token)))
     return { ok: false, error: 'The invitation email could not be sent. Try again.' }
   }
+  await record(actor.id, actor.userId, 'Invited someone', `${email} as ${role}`)
   return { ok: true, message: `Invitation sent to ${email}.` }
 }
 
 export async function revokeInvitation(actor: Actor, invitationId: number): Promise<Result> {
   const mine = and(eq(invitations.id, invitationId), eq(invitations.workspaceId, actor.id), isNull(invitations.acceptedAt))
-  const [found] = Number.isInteger(invitationId) ? await db.select({ role: invitations.role }).from(invitations).where(mine) : []
+  const [found] = Number.isInteger(invitationId) ? await db.select({ role: invitations.role, email: invitations.email }).from(invitations).where(mine) : []
   if (!found || !can(actor.role, 'team.manage') || !mayManage(actor.role, found.role)) return { ok: false, error: NOT_ALLOWED }
   await db.delete(invitations).where(mine)
+  await record(actor.id, actor.userId, 'Cancelled an invitation', `${found.email} as ${found.role}`)
   return { ok: true, message: 'Invitation cancelled.' }
 }
 
 /** Changes one member's role (or removes them, with null). A business always keeps an owner. */
 async function changeMember(actor: Actor, userId: string, role: Role | null): Promise<Result> {
-  return db.transaction(async (tx): Promise<Result> => {
+  let same = false
+  const result = await db.transaction(async (tx): Promise<Result> => {
     const team = await tx.select().from(memberships).where(eq(memberships.workspaceId, actor.id)).for('update')
     // The actor's role is read again inside the lock: it may just have changed.
     const me = team.find((m) => m.userId === actor.userId)
@@ -130,6 +134,7 @@ async function changeMember(actor: Actor, userId: string, role: Role | null): Pr
     if (!allowed) return { ok: false, error: NOT_ALLOWED }
     if (target.role === 'owner' && role !== 'owner' && team.filter((m) => m.role === 'owner').length === 1)
       return { ok: false, error: 'A business needs at least one owner.' }
+    same = target.role === role
     const theirs = and(eq(memberships.workspaceId, actor.id), eq(memberships.userId, userId))
     if (role === null) await tx.delete(memberships).where(theirs)
     else await tx.update(memberships).set({ role }).where(theirs)
@@ -142,6 +147,12 @@ async function changeMember(actor: Actor, userId: string, role: Role | null): Pr
     if (stale.length) await tx.delete(invitations).where(inArray(invitations.id, stale))
     return { ok: true, message: role === null ? 'Removed.' : 'Role changed.' }
   })
+  if (result.ok && !same) {
+    const { rows } = await db.execute<{ email: string }>(sql`select email from "user" where id = ${userId}`)
+    const email = rows[0]?.email ?? ''
+    await record(actor.id, actor.userId, role === null ? 'Removed someone' : 'Changed a role', role === null ? email : `${email} to ${role}`)
+  }
+  return result
 }
 
 export const removeMember = (actor: Actor, userId: string) => changeMember(actor, userId, null)
@@ -162,7 +173,7 @@ export async function findInvitation(token: string) {
 
 /** Makes the signed-in person a member, if the invitation was sent to their confirmed email. Works once. */
 export async function acceptInvitation(token: string, user: { id: string; email: string; emailVerified: boolean }) {
-  return db.transaction(async (tx) => {
+  const joined = await db.transaction(async (tx) => {
     const wanted = and(eq(invitations.tokenHash, hash(token)), open())
     // The sender's membership is locked first, the same order as a role change, so the two cannot deadlock.
     const [sender] = await tx.select({ role: memberships.role }).from(memberships).innerJoin(invitations, theSender()).where(wanted).for('share', { of: memberships })
@@ -170,6 +181,9 @@ export async function acceptInvitation(token: string, user: { id: string; email:
     if (!sender || !found || !maySend(sender.role, found.role) || !user.emailVerified || found.email !== user.email.toLowerCase()) return null
     await tx.insert(memberships).values({ workspaceId: found.workspaceId, userId: user.id, role: found.role }).onConflictDoNothing()
     await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, found.id))
-    return found.workspaceId
+    return { workspaceId: found.workspaceId, role: found.role }
   })
+  if (!joined) return null
+  await record(joined.workspaceId, user.id, 'Joined the team', `${user.email.toLowerCase()} as ${joined.role}`)
+  return joined.workspaceId
 }

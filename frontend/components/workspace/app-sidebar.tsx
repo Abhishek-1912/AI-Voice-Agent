@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Fragment } from 'react'
 import { switchOrganization } from '@/app/actions/team'
 import { usePathname } from 'next/navigation'
-import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Users, UsersRound, Wallet, Workflow } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, History, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Users, UsersRound, Wallet, Workflow } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -38,6 +38,7 @@ const groups = [
     items: [
       { href: '/app/business', label: 'Business info', icon: Building2 },
       { href: '/app/team', label: 'Team', icon: UsersRound },
+      { href: '/app/activity', label: 'Activity', icon: History },
       { href: '/app/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -52,9 +53,10 @@ type Props = {
   organizations: { id: number; name: string }[]
   showBilling: boolean
   showAdmin: boolean
+  showActivity: boolean
 }
 
-export function AppSidebar({ workspaceId, businessName, userName, organizations, showBilling, showAdmin }: Props) {
+export function AppSidebar({ workspaceId, businessName, userName, organizations, showBilling, showAdmin, showActivity }: Props) {
   const pathname = usePathname()
   return (
     <aside className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:h-dvh md:w-64 md:border-r md:border-b-0">
@@ -96,7 +98,7 @@ export function AppSidebar({ workspaceId, businessName, userName, organizations,
         {groups.map((group) => (
           <Fragment key={group.label}>
             <p className="hidden px-3 pt-3 pb-1.5 text-[10px] font-bold tracking-[0.14em] uppercase md:block">{group.label}</p>
-            {group.items.filter((item) => showBilling || item.href !== '/app/billing').map((item) => {
+            {group.items.filter((item) => (showBilling || item.href !== '/app/billing') && (showActivity || item.href !== '/app/activity')).map((item) => {
               const active = item.href === '/app' ? pathname === '/app' : pathname.startsWith(item.href)
               return (
                 <Link
