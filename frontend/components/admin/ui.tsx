@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cancelPayment } from '@/app/actions/admin'
 import type { paymentList } from '@/lib/admin'
 import { rupees } from '@/lib/money'
+import { kindNames, type historyOf } from '@/lib/wallet'
 
 export function Numbers({ items }: { items: [string, string | number][] }) {
   return (
@@ -49,6 +50,26 @@ export function Payments({ rows }: { rows: Awaited<ReturnType<typeof paymentList
                 </Button>
               </ActionForm>
             )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+export function WalletHistory({ rows }: { rows: Awaited<ReturnType<typeof historyOf>> }) {
+  return (
+    <Panel title="Wallet history">
+      {rows.length === 0 && <p className="p-10 text-center text-sm text-muted-foreground">Nothing yet.</p>}
+      <ul className="divide-y divide-border">
+        {rows.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+            <span className="w-28 text-muted-foreground">{r.at.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}</span>
+            <strong className={r.paise < 0 ? 'w-28' : 'w-28 text-primary'}>{r.paise < 0 ? `−${rupees(-r.paise)}` : `+${rupees(r.paise)}`}</strong>
+            <span className="min-w-0 flex-1">
+              {kindNames[r.kind] ?? r.kind}
+              {r.note && <span className="ml-2 text-muted-foreground">{r.note}</span>}
+            </span>
           </li>
         ))}
       </ul>

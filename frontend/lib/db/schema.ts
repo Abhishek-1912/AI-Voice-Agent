@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, date, integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigserial, boolean, date, integer, jsonb, numeric, pgTable, primaryKey, serial, text, timestamp, unique } from 'drizzle-orm/pg-core'
 
 import type { AgentConfig } from '../agents/config.ts'
 
@@ -30,6 +30,8 @@ export const workspaces = pgTable('workspaces', {
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   // Set by the product owner. A blocked business cannot start calls.
   blockedAt: timestamp('blocked_at', { withTimezone: true }),
+  // Paise for a minute of calling. Empty means the standard price.
+  pricePaisePerMinute: integer('price_paise_per_minute'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -269,3 +271,17 @@ export const payments = pgTable('payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   voidedAt: timestamp('voided_at', { withTimezone: true }),
 })
+
+export const walletEntries = pgTable(
+  'wallet_entries',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    workspaceId: integer('workspace_id').notNull(),
+    amountPaise: integer('amount_paise').notNull(),
+    kind: text('kind').notNull(),
+    ref: text('ref').notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.kind, table.ref)],
+)

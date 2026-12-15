@@ -188,6 +188,8 @@ export async function start(settings = {}) {
     MAIL_OUTBOX: path.join(data, 'mail'),
     RESEND_API_KEY: '',
     OWNER_USER_ID: 'nobody',
+    // Calls are free in most tests, so they do not run out of wallet money. wallet.test.mjs sets a price.
+    CALL_PRICE_PAISE: '0',
     JOB_POLL_MS: '200',
     JOB_RETRY_SECONDS: '0.3',
     JOB_MAX_ATTEMPTS: '3',

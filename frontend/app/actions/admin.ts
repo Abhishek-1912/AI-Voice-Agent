@@ -1,13 +1,14 @@
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import type { FormState } from '@/app/actions/workspace'
 import { db } from '@/lib/db'
-import { payments, workspaces } from '@/lib/db/schema'
+import { payments, walletEntries, workspaces } from '@/lib/db/schema'
 import { PLANS } from '@/lib/limits'
 import { log } from '@/lib/log'
-import { parseRupees, paymentMethods } from '@/lib/money'
+import { parsePrice, parseRupees, paymentMethods } from '@/lib/money'
 import { productOwner } from '@/lib/product-owner'
 
 // Every action checks the owner itself: a form can be sent by anyone, whatever page they were shown.
@@ -66,7 +67,14 @@ export async function recordPayment(_prev: FormState, form: FormData): Promise<F
   if (!(paymentMethods as readonly string[]).includes(method)) return no('Choose how it was paid.')
   const [exists] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, business))
   if (!exists) return no('That business no longer exists.')
-  await db.insert(payments).values({ workspaceId: business, amountPaise, paidOn, method, reference: field(form, 'reference').slice(0, 80) })
+  // The payment and the money it adds to the wallet are saved together or not at all.
+  await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .insert(payments)
+      .values({ workspaceId: business, amountPaise, paidOn, method, reference: field(form, 'reference').slice(0, 80) })
+      .returning({ id: payments.id })
+    await tx.insert(walletEntries).values({ workspaceId: business, amountPaise, kind: 'payment', ref: String(saved.id) })
+  })
   log('info', 'admin.payment_recorded', { workspaceId: business })
   return saved('Payment saved.')
 }
@@ -75,12 +83,43 @@ export async function cancelPayment(_prev: FormState, form: FormData): Promise<F
   if (!(await productOwner())) return refused
   const payment = id(form, 'payment')
   if (!payment) return no('That payment does not exist.')
-  const changed = await db
-    .update(payments)
-    .set({ voidedAt: new Date() })
-    .where(and(eq(payments.id, payment), isNull(payments.voidedAt)))
-    .returning({ id: payments.id })
+  const changed = await db.transaction(async (tx) => {
+    const done = await tx
+      .update(payments)
+      .set({ voidedAt: new Date() })
+      .where(and(eq(payments.id, payment), isNull(payments.voidedAt)))
+      .returning({ id: payments.id, workspaceId: payments.workspaceId, amountPaise: payments.amountPaise })
+    // The money comes back out of the wallet. If it was already spent, the balance can go below zero.
+    for (const p of done)
+      await tx.insert(walletEntries).values({ workspaceId: p.workspaceId, amountPaise: -p.amountPaise, kind: 'payment_cancelled', ref: String(p.id) })
+    return done
+  })
   if (!changed.length) return no('That payment is already cancelled.')
   log('info', 'admin.payment_cancelled', { paymentId: payment })
   return saved('Payment cancelled.')
+}
+
+export async function giveCredit(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!(await productOwner())) return refused
+  const business = id(form, 'business')
+  const amountPaise = parseRupees(field(form, 'amount'))
+  if (!business) return no('Choose a business.')
+  if (!amountPaise) return no('Enter an amount in rupees, for example 50.')
+  const [exists] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, business))
+  if (!exists) return no('That business no longer exists.')
+  await db.insert(walletEntries).values({ workspaceId: business, amountPaise, kind: 'credit', ref: randomUUID(), note: field(form, 'note').slice(0, 80) })
+  log('info', 'admin.credit_given', { workspaceId: business })
+  return saved('Credit added.')
+}
+
+export async function setPrice(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!(await productOwner())) return refused
+  const business = id(form, 'business')
+  const price = parsePrice(field(form, 'price'))
+  if (!business) return no('That business no longer exists.')
+  if (!price.ok) return no('Enter the price of a minute in rupees, for example 6.50. Leave it empty for the standard price.')
+  const changed = await db.update(workspaces).set({ pricePaisePerMinute: price.paise }).where(eq(workspaces.id, business)).returning({ id: workspaces.id })
+  if (!changed.length) return no('That business no longer exists.')
+  log('info', 'admin.price_changed', { workspaceId: business })
+  return saved('Price saved.')
 }

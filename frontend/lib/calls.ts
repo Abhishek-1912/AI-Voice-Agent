@@ -2,11 +2,12 @@ import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { calls, jobs, usageEvents, workspaces, type TranscriptLine } from '@/lib/db/schema'
+import { calls, jobs, usageEvents, walletEntries, workspaces, type TranscriptLine } from '@/lib/db/schema'
 import { activeStates, statusFor, type CallState } from '@/lib/call-state'
 import { kickJobs } from '@/lib/jobs'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
 import { log } from '@/lib/log'
+import { affordableSeconds, callCost, pricePerMinute } from '@/lib/money'
 
 /** Set when the voice service never reported back. A later report from it still wins. */
 const NO_REPORT = 'no report'
@@ -42,7 +43,9 @@ export async function createCall(
     await reapStaleCalls(tx)
     const {
       rows: [usable],
-    } = await tx.execute<{ blocked: boolean }>(sql`select blocked_at is not null as blocked from workspaces where id = ${business.id} and deletion_requested_at is null`)
+    } = await tx.execute<{ blocked: boolean; price: number | null }>(
+      sql`select blocked_at is not null as blocked, price_paise_per_minute as price from workspaces where id = ${business.id} and deletion_requested_at is null`,
+    )
     if (!usable) return { ok: false as const, error: 'This business is being deleted.' }
     if (usable.blocked) return { ok: false as const, error: 'Calls are paused for your business. Please contact support.' }
     const {
@@ -60,7 +63,20 @@ export async function createCall(
           + coalesce((select sum(max_seconds) from running where workspace_id = ${business.id}), 0))::int as "orgSeconds",
         (coalesce((select sum(seconds) from used), 0) + coalesce((select sum(max_seconds) from running), 0))::int as "totalSeconds",
         (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls"`)
-    const allowed = decide(limits, use)
+    // What the wallet can pay for, after the calls already running, which hold their longest length.
+    const price = pricePerMinute(usable.price, process.env)
+    let walletSeconds: number | null = null
+    if (price > 0) {
+      const {
+        rows: [money],
+      } = await tx.execute<{ balance: string; held: string }>(sql`
+        select
+          (select coalesce(sum(amount_paise), 0) from wallet_entries where workspace_id = ${business.id}) as balance,
+          (select coalesce(sum(ceil(max_seconds * ${price}::numeric / 60)), 0) from calls
+            where workspace_id = ${business.id} and state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')) as held`)
+      walletSeconds = affordableSeconds(Number(money.balance) - Number(money.held), price)
+    }
+    const allowed = decide(limits, { ...use, walletSeconds })
     if (!allowed.ok) {
       // One of the server-wide limits: the operator has to know, because paying or not, nobody can call.
       if (allowed.limit.startsWith('server_')) log('warn', 'call.server_limit', { limit: allowed.limit, workspaceId: business.id })
@@ -131,7 +147,10 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
   const seconds = connected ? Math.min(Math.max(Math.round(event.seconds), 0), 3600) : 0
   await db.transaction(async (tx) => {
     // For a business waiting to be deleted the minutes are recorded, but nothing more is made from the call.
-    const [business] = await tx.select({ deleting: workspaces.deletionRequestedAt }).from(workspaces).where(eq(workspaces.id, event.workspaceId))
+    const [business] = await tx
+      .select({ deleting: workspaces.deletionRequestedAt, price: workspaces.pricePaisePerMinute })
+      .from(workspaces)
+      .where(eq(workspaces.id, event.workspaceId))
     const worthSummarising = !business?.deleting && (event.state === 'COMPLETED' || event.lines.length > 0)
     // The report that the call started may not have arrived before this one.
     if (connected)
@@ -183,6 +202,13 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         })
         .onConflictDoUpdate({ target: usageEvents.sessionId, set: { seconds: sql`greatest(${usageEvents.seconds}, excluded.seconds)` } })
     }
+    // Charged with the minutes, once for each call. A repeated report that says the call was longer raises the charge.
+    const cost = connected ? callCost(seconds, pricePerMinute(business?.price ?? null, process.env)) : 0
+    if (saved.length && cost > 0)
+      await tx
+        .insert(walletEntries)
+        .values({ workspaceId: event.workspaceId, amountPaise: -cost, kind: 'call', ref: event.sessionId })
+        .onConflictDoUpdate({ target: [walletEntries.kind, walletEntries.ref], set: { amountPaise: sql`least(${walletEntries.amountPaise}, excluded.amount_paise)` } })
     // Queued here so that a saved call can never be left without it.
     if (saved.length && worthSummarising)
       await tx

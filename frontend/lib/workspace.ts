@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { memberships, workspaces } from '@/lib/db/schema'
+import { memberships, walletEntries, workspaces } from '@/lib/db/schema'
+import { WELCOME_PAISE } from '@/lib/money'
 import type { Role } from '@/lib/permissions'
 
 /** Which of the person's businesses they are working in. Only ever trusted if they are a member of it. */
@@ -40,6 +41,8 @@ async function createFirstWorkspace(userId: string, businessName: string) {
       .values({ ownerId: userId, name: businessName.trim().slice(0, 120) || 'My business' })
       .returning({ id: workspaces.id })
     await tx.insert(memberships).values({ workspaceId: workspace.id, userId, role: 'owner' })
+    // Free credit for joining, once.
+    await tx.insert(walletEntries).values({ workspaceId: workspace.id, amountPaise: WELCOME_PAISE, kind: 'welcome', ref: String(workspace.id) })
   })
 }
 
