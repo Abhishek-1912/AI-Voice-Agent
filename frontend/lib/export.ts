@@ -1,5 +1,6 @@
 // CSV downloads of a business's calls and leads. Never the words of a call.
 import 'server-only'
+import { redact } from '@/lib/redact'
 import { desc, eq } from 'drizzle-orm'
 import { record } from '@/lib/activity'
 import { toCsv } from '@/lib/csv'
@@ -33,10 +34,10 @@ async function callRows(workspaceId: number) {
       r.language,
       r.durationSec,
       r.status,
-      r.outcome,
+      redact(r.outcome),
       r.campaign,
       r.isTest ? 'Yes' : 'No',
-      r.summary,
+      redact(r.summary),
     ]),
   }
 }

@@ -1,4 +1,5 @@
 import 'server-only'
+import { redact, redactLines } from '@/lib/redact'
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
@@ -166,10 +167,11 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         status: statusFor(event.state),
         stateReason: event.reason,
         durationSec: seconds,
-        transcript: event.lines,
+        // Card, ID and code numbers are hidden before the words are kept.
+        transcript: redactLines(event.lines),
         endedAt: new Date(),
         metrics: timings(event.metrics),
-        handoffReason: (event.handoff ?? '').slice(0, 200),
+        handoffReason: redact(event.handoff ?? '').slice(0, 200),
         handoffAt: event.handoff && event.handoffAt ? new Date(event.handoffAt) : null,
         processing: worthSummarising ? 'pending' : 'done',
         ...(worthSummarising

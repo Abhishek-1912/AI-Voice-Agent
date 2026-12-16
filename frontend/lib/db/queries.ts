@@ -1,4 +1,5 @@
 import 'server-only'
+import { redact, redactLines } from '../redact'
 import { phoneKey, suppressedNumbers } from '../suppression'
 import { desc, eq } from 'drizzle-orm'
 import { db, pool } from '@/lib/db'
@@ -57,17 +58,18 @@ export async function getCalls(): Promise<CallRecord[]> {
     agentId: r.aiCallerId,
     agentName: names.get(r.aiCallerId ?? 0) ?? r.agent,
     qualified: r.qualified,
-    handoffReason: r.handoffReason,
+    handoffReason: redact(r.handoffReason ?? ''),
     language: r.language,
     durationSec: r.durationSec,
     status: r.status as CallRecord['status'],
-    outcome: r.outcome,
+    outcome: redact(r.outcome),
     campaign: r.campaign,
     cost: Number(r.cost),
     startedAt: formatIST(r.startedAt),
-    summary: r.summary,
-    fields: r.fields,
-    transcript: r.transcript,
+    // Hidden again here, for words saved before the rule.
+    summary: redact(r.summary),
+    fields: r.fields.map((f) => ({ label: f.label, value: redact(f.value) })),
+    transcript: redactLines(r.transcript),
     hasRecording: Boolean(r.sessionId) && !r.recordingDeletedAt && r.durationSec > 0,
     running: (activeStates as readonly string[]).includes(r.state ?? ''),
   }))

@@ -1,5 +1,6 @@
 'use server'
 
+import { redact } from '@/lib/redact'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { record } from '@/lib/activity'
@@ -223,7 +224,7 @@ export async function logCall(_prev: FormState, form: FormData): Promise<FormSta
     if (!Number.isFinite(minutes) || minutes < 0 || minutes > 240) throw new Error('Duration must be 0–240 minutes')
     const contact = text(form, 'contact', 120, true)
     const status = oneOf(text(form, 'status', 20, true), callStatuses, 'status')
-    const outcome = text(form, 'outcome', 160, true)
+    const outcome = redact(text(form, 'outcome', 160, true))
 
     await db.insert(calls).values({
       workspaceId: workspace.id,
@@ -235,7 +236,7 @@ export async function logCall(_prev: FormState, form: FormData): Promise<FormSta
       status,
       outcome,
       campaign: text(form, 'campaign', 120) || null,
-      summary: text(form, 'summary', 2000),
+      summary: redact(text(form, 'summary', 2000)),
     })
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not save call' }
