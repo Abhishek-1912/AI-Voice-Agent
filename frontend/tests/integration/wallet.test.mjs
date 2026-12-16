@@ -41,6 +41,15 @@ async function formWith(page, who, ...parts) {
 }
 
 describe('rupee wallet', { timeout: 300_000 }, () => {
+  test('the public pages say what the wallet really does', async () => {
+    for (const page of ['/', '/terms', '/refund']) {
+      const text = (await t.request(page)).text.replaceAll('<!-- -->', '')
+      assert.doesNotMatch(text, /nothing is (billed|charged)/i, page)
+      assert.match(text, /₹100[^.]*credit/, page)
+      assert.match(text, /₹6 a minute/, page)
+    }
+  })
+
   test('a new business starts with 100 rupees of free credit, once', async () => {
     const rows = await entries(a)
     assert.deepEqual(rows.map((r) => [r.kind, r.amount_paise]), [['welcome', 10000]])

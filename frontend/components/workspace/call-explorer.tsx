@@ -1,5 +1,6 @@
 "use client";
 
+import { PRACTICE_CAMPAIGN } from "@/lib/money"
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -196,7 +197,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                 <div>
                   <dt className="text-muted-foreground">Campaign</dt>
                   <dd className="truncate">
-                    {call.campaign ?? "Inbound line"}
+                    {call.campaign === PRACTICE_CAMPAIGN ? "Practice call (TEST MODE)" : (call.campaign ?? "Inbound line")}
                   </dd>
                 </div>
               </dl>

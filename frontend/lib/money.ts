@@ -22,6 +22,9 @@ export const STANDARD_PRICE = 600
 /** Free credit for a new business, once: 100 rupees. */
 export const WELCOME_PAISE = 100 * 100
 
+/** A practice call (TEST MODE): no phone company and no real caller, so it is never charged to the wallet. */
+export const PRACTICE_CAMPAIGN = 'Practice call'
+
 /** Paise for a call of this length, rounded up so a call is never given away. A price of 0 means no charge. */
 export const callCost = (seconds: number, perMinute: number) => Math.ceil((Math.max(seconds, 0) * Math.max(perMinute, 0)) / 60)
 

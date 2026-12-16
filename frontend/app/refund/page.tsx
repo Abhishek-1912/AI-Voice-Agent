@@ -1,12 +1,16 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
+import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
 
 export const metadata: Metadata = { title: 'Refund policy — UpliftCalls' }
+
+const credit = rupees(WELCOME_PAISE)
+const price = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
 
 const sections = [
   {
     heading: 'Today',
-    body: 'Nothing is charged during early access. The rules below apply once paid plans start.',
+    body: `A new business gets ${credit} of free calling credit, and calls use the wallet at ${price} a minute. Free credit is not paid money and is not refunded. The rules below apply to money you add.`,
   },
   {
     heading: 'Unused balance',

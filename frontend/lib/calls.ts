@@ -8,7 +8,7 @@ import { activeStates, statusFor, type CallState } from '@/lib/call-state'
 import { kickJobs } from '@/lib/jobs'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
 import { log } from '@/lib/log'
-import { affordableSeconds, callCost, lowBalanceBelow, pricePerMinute } from '@/lib/money'
+import { affordableSeconds, callCost, lowBalanceBelow, PRACTICE_CAMPAIGN, pricePerMinute } from '@/lib/money'
 
 /** Set when the voice service never reported back. A later report from it still wins. */
 const NO_REPORT = 'no report'
@@ -65,7 +65,7 @@ export async function createCall(
         (coalesce((select sum(seconds) from used), 0) + coalesce((select sum(max_seconds) from running), 0))::int as "totalSeconds",
         (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls"`)
     // What the wallet can pay for, after the calls already running, which hold their longest length.
-    const price = pricePerMinute(usable.price, process.env)
+    const price = values.campaign === PRACTICE_CAMPAIGN ? 0 : pricePerMinute(usable.price, process.env)
     let walletSeconds: number | null = null
     if (price > 0) {
       const {
@@ -74,7 +74,7 @@ export async function createCall(
         select
           (select coalesce(sum(amount_paise), 0) from wallet_entries where workspace_id = ${business.id}) as balance,
           (select coalesce(sum(ceil(max_seconds * ${price}::numeric / 60)), 0) from calls
-            where workspace_id = ${business.id} and state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')) as held`)
+            where workspace_id = ${business.id} and state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE') and campaign is distinct from ${PRACTICE_CAMPAIGN}) as held`)
       walletSeconds = affordableSeconds(Number(money.balance) - Number(money.held), price)
     }
     const allowed = decide(limits, { ...use, walletSeconds })
@@ -205,7 +205,8 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         .onConflictDoUpdate({ target: usageEvents.sessionId, set: { seconds: sql`greatest(${usageEvents.seconds}, excluded.seconds)` } })
     }
     // Charged with the minutes, once for each call. A repeated report that says the call was longer raises the charge.
-    const cost = connected ? callCost(seconds, pricePerMinute(business?.price ?? null, process.env)) : 0
+    const practice = call.campaign === PRACTICE_CAMPAIGN
+    const cost = connected && !practice ? callCost(seconds, pricePerMinute(business?.price ?? null, process.env)) : 0
     if (saved.length && cost > 0)
       await tx
         .insert(walletEntries)
@@ -213,7 +214,7 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         .onConflictDoUpdate({ target: [walletEntries.kind, walletEntries.ref], set: { amountPaise: sql`least(${walletEntries.amountPaise}, excluded.amount_paise)` } })
     // Each time the balance falls low, the owners are told once. A healthy balance (a top-up) lets it tell again.
     const price = pricePerMinute(business?.price ?? null, process.env)
-    if (saved.length && connected && price > 0 && !business?.deleting) {
+    if (saved.length && connected && !practice && price > 0 && !business?.deleting) {
       const low = lowBalanceBelow(price, process.env)
       const { rows } = await tx.execute<{ balance: string }>(sql`select coalesce(sum(amount_paise), 0) as balance from wallet_entries where workspace_id = ${event.workspaceId}`)
       if (Number(rows[0].balance) < low) {

@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Check } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { limitsFrom } from '@/lib/limits'
-import { pricePerMinute, rupees, STANDARD_PRICE } from '@/lib/money'
+import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
 // The same limit the app enforces, so the website cannot say something else.
@@ -14,9 +14,9 @@ const plans = [
   {
     name: 'Early access',
     price: 'Free',
-    cadence: 'while we build',
+    cadence: 'to start',
     usage: `Up to ${dailyMinutes} min a day`,
-    credits: 'Browser calls',
+    credits: `${rupees(WELCOME_PAISE)} credit, then ${minutePrice} a minute`,
     features: ['AI callers in 3 languages', 'Calls in the browser', 'Recording, transcript and summary', 'Ready templates'],
     cta: 'Start free',
     href: '/signup',
@@ -48,7 +48,7 @@ const plans = [
 
 const terms = [
   ['Today', 'Calls run in your browser. No phone rings yet.'],
-  ['No charge', 'Nothing is billed during early access.'],
+  ['Calling credit', `A new business gets ${rupees(WELCOME_PAISE)} of free credit. Browser calls use it at ${minutePrice} a minute.`],
   ['Daily limit', `Each business can use up to ${dailyMinutes} minutes a day.`],
   ['Planned price', 'Confirmed with you before you ever pay.'],
   ['Taxes', 'Planned prices exclude 18% GST.'],

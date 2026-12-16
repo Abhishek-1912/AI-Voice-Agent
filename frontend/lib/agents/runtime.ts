@@ -1,4 +1,5 @@
 import 'server-only'
+import { PRACTICE_CAMPAIGN } from '@/lib/money'
 import { OUTBOUND_ENABLED } from '@/lib/outbound'
 import { BLOCKED, isSuppressed } from '@/lib/suppression'
 import { and, eq, gte, ne } from 'drizzle-orm'
@@ -111,7 +112,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
       direction: lead ? 'Outbound' : 'Inbound',
       agent: config.name,
       language: config.language,
-      campaign: input.incoming ? (input.incoming.practice ? 'Practice call' : 'Incoming call') : 'Browser test',
+      campaign: input.incoming ? (input.incoming.practice ? PRACTICE_CAMPAIGN : 'Incoming call') : 'Browser test',
     },
     config.maxCallSeconds,
   )

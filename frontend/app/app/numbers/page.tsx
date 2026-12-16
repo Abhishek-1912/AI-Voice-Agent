@@ -83,9 +83,9 @@ export default async function NumbersPage() {
         </div>
       </Panel>
       {row?.status === 'active' && agentId !== undefined && row.number && (
-        <Panel title="Try it: a practice call">
+        <Panel title="Try it: a practice call (TEST MODE)">
           <p className="px-5 pt-5 pb-3 text-sm text-muted-foreground">
-            No phone company is connected yet, so real phones cannot call this number. This button plays a caller from your browser and works exactly as a phone call will: the AI answers, the call is saved and the minutes are paid from your wallet.
+            No phone company is connected yet, so real phones cannot call this number. This button plays a caller from your browser and works exactly as a phone call will: the AI answers, the call is saved. It is free: nothing is taken from your wallet. The minutes still count towards your daily limit.
           </p>
           <TestCall key={row.number} number={row.number} />
         </Panel>
