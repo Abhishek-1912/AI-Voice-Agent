@@ -7,6 +7,7 @@ import { db } from '@/lib/db'
 import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
 import { giveUpLowBalance, lowBalanceMail } from '@/lib/low-balance-mail'
+import { sendOutgoing } from '@/lib/outgoing'
 import { giveUpPostCall, postCall } from '@/lib/post-call'
 
 export type Job = { id: number; kind: string; workspaceId: number; callId: number; payload: Record<string, unknown>; attempts: number; abandoned: boolean }
@@ -70,7 +71,7 @@ async function run(job: Job) {
 /** A failure whose message is safe to keep and log. */
 export class JobError extends Error {}
 
-const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval>; automationTimer?: ReturnType<typeof setInterval> }
+const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval>; automationTimer?: ReturnType<typeof setInterval>; outgoingTimer?: ReturnType<typeof setInterval> }
 
 /** Starts working through the due jobs without waiting for them. */
 export function kickJobs() {
@@ -100,4 +101,6 @@ export function startJobRunner() {
   // The workflow rules (reminders and the morning summary) are looked at once a minute.
   state.automationTimer = setInterval(() => void runAutomations(), setting('AUTOMATION_POLL_MS', 60_000))
   state.automationTimer.unref()
+  state.outgoingTimer = setInterval(() => void sendOutgoing(), setting('WEBHOOK_POLL_MS', 5000))
+  state.outgoingTimer.unref()
 }
