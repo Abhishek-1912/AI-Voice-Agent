@@ -116,7 +116,13 @@ export type VoiceEvent = {
   handoff?: string
   handoffAt?: string | null
   metrics?: unknown
+  usage?: Record<string, unknown>
+  providers?: Record<string, unknown>
 }
+
+/** A count from the voice service: a sensible whole number, or nothing. */
+const count = (sent: unknown) => (Number.isInteger(sent) && (sent as number) > 0 && (sent as number) <= 100_000_000 ? (sent as number) : 0)
+const named = (sent: unknown) => (typeof sent === 'string' ? sent.slice(0, 80) : '')
 
 /** Keeps only the known steps and their numbers, whatever was sent. */
 function timings(sent: unknown) {
@@ -207,6 +213,13 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         })
         .onConflictDoUpdate({ target: usageEvents.sessionId, set: { seconds: sql`greatest(${usageEvents.seconds}, excluded.seconds)` } })
     }
+    // What the AI used, kept apart from the call so deleting the call does not lose the cost.
+    if (saved.length && event.type === 'ended')
+      await tx.execute(sql`
+        insert into ai_usage (session_id, workspace_id, stt_seconds, llm_in, llm_out, tts_characters, stt, llm, tts)
+        values (${event.sessionId}, ${event.workspaceId}, ${count(seconds)}, ${count(event.usage?.llmIn)}, ${count(event.usage?.llmOut)},
+          ${count(event.usage?.ttsCharacters)}, ${named(event.providers?.stt)}, ${named(event.providers?.llm)}, ${named(event.providers?.tts)})
+        on conflict (session_id) do nothing`)
     // Charged with the minutes, once for each call. A repeated report that says the call was longer raises the charge.
     const practice = call.campaign === PRACTICE_CAMPAIGN
     const cost = connected && !practice ? callCost(seconds, pricePerMinute(business?.price ?? null, env)) : 0

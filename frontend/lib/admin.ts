@@ -200,3 +200,18 @@ export async function callMonitor() {
     where c.state = 'FAILED' order by c.started_at desc limit 50`)
   return { states: states.rows, reasons: reasons.rows, businesses: businesses.rows, recent: recent.rows }
 }
+
+export type UsageTotals = { sttSeconds: number; llmIn: number; llmOut: number; ttsCharacters: number; calls: number }
+
+/** What the AI used this month, by business and by the models used. */
+export async function aiUsage() {
+  const sums = sql`count(*)::int as calls, sum(u.stt_seconds)::float as "sttSeconds", sum(u.llm_in)::float as "llmIn",
+    sum(u.llm_out)::float as "llmOut", sum(u.tts_characters)::float as "ttsCharacters" `
+  const month = thisMonth('u.created_at')
+  const businesses = await db.execute<UsageTotals & { id: number; name: string | null }>(sql`
+    select u.workspace_id as id, w.name, ${sums} from ai_usage u left join workspaces w on w.id = u.workspace_id
+    where ${month} group by 1, 2 order by sum(u.stt_seconds) desc limit 200`)
+  const models = await db.execute<UsageTotals & { stt: string; llm: string; tts: string }>(sql`
+    select u.stt, u.llm, u.tts, ${sums} from ai_usage u where ${month} group by 1, 2, 3 order by calls desc limit 50`)
+  return { businesses: businesses.rows, models: models.rows }
+}

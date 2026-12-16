@@ -69,6 +69,7 @@ describe('upgrading an old database', () => {
 
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 032_ai_usage\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 031_platform_settings\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 030_disabled_users\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 029_super_admin\.sql/)
