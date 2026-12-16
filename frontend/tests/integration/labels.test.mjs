@@ -50,7 +50,15 @@ describe('test calls', { timeout: 200_000 }, () => {
       assert.equal(total(html, 'calls'), '1', path)
       assert.equal(total(html, 'tests'), '2', path)
     }
+    await t.db.query(
+      `update calls set intent = case when is_test then 'Complaint' else 'Booking' end, quality_score = case when is_test then 10 else 80 end
+       where workspace_id = $1`,
+      [a.id],
+    )
     const analytics = await page('/app/analytics')
+    assert.match(analytics, />Booking</)
+    assert.doesNotMatch(analytics, />Complaint</)
+    assert.match(analytics.replaceAll('<!-- -->', ''), /AI handling: 80 out of 100 on average, over 1 scored calls/)
     assert.equal(total(analytics, 'qualified'), '1')
     assert.equal(total(analytics, 'handoffs'), '1')
     assert.equal(total(await page('/app'), 'minutes'), '1')
