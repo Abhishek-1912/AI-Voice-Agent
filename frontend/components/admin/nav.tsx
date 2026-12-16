@@ -21,7 +21,7 @@ const links = [
 export function AdminNav() {
   const pathname = usePathname()
   return (
-    <nav aria-label="Owner dashboard" className="flex gap-1.5 overflow-x-auto">
+    <nav aria-label="Owner dashboard" className="flex flex-wrap gap-1.5">
       {links.map(([href, label]) => {
         const active = href === '/admin' ? pathname === href : pathname.startsWith(href)
         return (
