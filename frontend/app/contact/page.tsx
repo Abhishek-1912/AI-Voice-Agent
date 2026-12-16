@@ -5,12 +5,24 @@ export const metadata: Metadata = { title: 'Contact us — UpliftCalls' }
 
 const sections = [
   {
-    heading: 'Email and phone',
-    body: 'To be added before launch.',
+    heading: 'Email',
+    body: (
+      <a href="mailto:kolakaluru.abhishek@gmail.com" className="underline">
+        kolakaluru.abhishek@gmail.com
+      </a>
+    ),
   },
   {
-    heading: 'Business address',
-    body: 'To be added before launch.',
+    heading: 'Phone',
+    body: (
+      <a href="tel:+919000112707" className="underline">
+        +91 90001 12707
+      </a>
+    ),
+  },
+  {
+    heading: 'Business',
+    body: 'Abhishek Real Estate, Hyderabad.',
   },
   {
     heading: 'Ask for a demo',
