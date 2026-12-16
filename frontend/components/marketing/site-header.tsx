@@ -8,6 +8,7 @@ const nav = [
   { href: '/#product', label: 'How it works' },
   { href: '/#industries', label: 'Who it is for' },
   { href: '/#languages', label: 'Languages' },
+  { href: '/features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/contact', label: 'Contact' },
 ]
