@@ -18,6 +18,8 @@ export type StartCall = {
   channel: 'browser' | 'phone'
   /** Set for a call to a lead. A call without one is a test. */
   leadId?: number
+  /** Set for someone calling in on a business number. 'practice' calls are made from the browser, without a phone company. */
+  incoming?: { from: string; practice: boolean }
   offer: { sdp: unknown }
 }
 export type Started = { ok: true; callId: number; sdp: string; type: string } | { ok: false; status: number; error: string }
@@ -85,7 +87,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   const chosen = await settingsFor(found, input.role, use)
   if (!chosen.ok) return refused(chosen.status, chosen.error)
   const { config } = chosen
-  if (lead && use === 'published' && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
+  if ((lead || input.incoming) && use === 'published' && agent.status !== 'published') return refused(409, 'This AI employee is paused.')
 
   const { business, facts, booked } = await factsOf(workspaceId)
 
@@ -97,13 +99,13 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
       agentVersionId: use === 'draft' ? null : version!.id,
       agentVersion: use === 'draft' ? 'draft' : `v${version!.number}`,
       channel: input.channel,
-      isTest: !lead,
-      contact: lead?.name ?? 'Browser test',
-      phone: lead?.phone ?? '—',
+      isTest: !lead && (!input.incoming || input.incoming.practice),
+      contact: lead?.name ?? (input.incoming ? 'Caller' : 'Browser test'),
+      phone: lead?.phone ?? input.incoming?.from ?? '—',
       direction: lead ? 'Outbound' : 'Inbound',
       agent: config.name,
       language: config.language,
-      campaign: 'Browser test',
+      campaign: input.incoming ? (input.incoming.practice ? 'Practice call' : 'Incoming call') : 'Browser test',
     },
     config.maxCallSeconds,
   )

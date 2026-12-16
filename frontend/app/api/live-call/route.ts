@@ -3,6 +3,7 @@ import { startAgentCall } from '@/lib/agents/runtime'
 import { fail } from '@/lib/api'
 import { isFinished, statusFor } from '@/lib/call-state'
 import { db } from '@/lib/db'
+import { answerIncoming } from '@/lib/incoming'
 import { calls } from '@/lib/db/schema'
 import { log } from '@/lib/log'
 import { voice } from '@/lib/voice'
@@ -75,7 +76,15 @@ async function end(call: Call) {
   return Response.json({ ok: true })
 }
 
+/** A practice call: the browser plays someone ringing the business's own number. No phone company is involved. */
+async function practiceCall(workspaceId: number, body: Record<string, unknown>) {
+  const answer = await answerIncoming({ to: String(body.number), from: '+910000000000', sdp: body.sdp, practice: true, workspaceId })
+  if (!answer.accept) return fail(answer.message, answer.status === 200 ? 409 : answer.status)
+  return Response.json({ callId: answer.callId, sdp: answer.sdp, type: answer.type })
+}
+
 async function offer(workspaceId: number, role: string, body: Record<string, unknown>) {
+  if (typeof body.number === 'string') return practiceCall(workspaceId, body)
   const agentId = Number(body.callerId)
   if (!Number.isInteger(agentId) || agentId <= 0) return fail('AI employee not found', 404)
   let leadId: number | undefined

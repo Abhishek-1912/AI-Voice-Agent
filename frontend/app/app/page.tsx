@@ -4,6 +4,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { CallsChart } from '@/components/workspace/calls-chart'
 import { callsByDay } from '@/lib/analytics'
 import { Badge, PageHeader, Panel, statusTone } from '@/components/workspace/primitives'
+import { numberOf } from '@/lib/phone-numbers'
 import { formatDuration, formatINR, leadStages } from '@/lib/demo-data'
 import { getAiCallers, getCalls, getLeads, hasBusinessInfo } from '@/lib/db/queries'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,7 @@ import { SameBusiness } from '@/components/workspace/same-business'
 
 export default async function OverviewPage() {
   const workspace = await requireWorkspace()
-  const [all, leads, calls, days, described] = await Promise.all([getAiCallers(), getLeads(), getCalls(), callsByDay(workspace.id), hasBusinessInfo(workspace.id)])
+  const [all, leads, calls, days, described, phone] = await Promise.all([getAiCallers(), getLeads(), getCalls(), callsByDay(workspace.id), hasBusinessInfo(workspace.id), numberOf(workspace.id)])
   const callers = all.filter((c) => c.status !== 'archived')
 
   const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
@@ -36,7 +37,7 @@ export default async function OverviewPage() {
     { label: 'Create and publish an AI employee', href: '/app/agents', done: callers.some((c) => c.publishedVersionId) },
     { label: 'Make a test call', href: '/app/agents', done: calls.length > 0 },
     { label: 'Add your first lead', href: '/app/leads', done: leads.length > 0 },
-    { label: 'Get a phone number (not available yet)', done: false },
+    { label: 'Get a phone number', href: '/app/numbers', done: phone?.status === 'active' },
   ]
 
   return (

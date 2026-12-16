@@ -290,3 +290,16 @@ export const walletEntries = pgTable(
   },
   (table) => [unique().on(table.kind, table.ref)],
 )
+
+export const phoneNumbers = pgTable('phone_numbers', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  // Empty while it is only a request.
+  number: text('number'),
+  status: text('status').notNull(),
+  provider: text('provider').notNull().default('practice'),
+  requestedBy: text('requested_by'),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+})

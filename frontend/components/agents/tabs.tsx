@@ -139,7 +139,7 @@ export function Handoff({ org, agent, edit, team }: Tab & { team: { userId: stri
   )
 }
 
-export function Channels({ org, agent, publishes, chosen }: Tab & { publishes: boolean; chosen: boolean }) {
+export function Channels({ org, agent, publishes, chosen, answersPhone }: Tab & { publishes: boolean; chosen: boolean; answersPhone: boolean }) {
   return (
     <Panel title="Channels">
       <div className="flex flex-col items-start gap-4 p-5 text-sm">
@@ -162,9 +162,23 @@ export function Channels({ org, agent, publishes, chosen }: Tab & { publishes: b
           </ActionForm>
         )}
         <div>
-          <p className="font-medium">Phone calls</p>
-          <p className="text-muted-foreground">Not available yet.</p>
+          <p className="font-medium">Phone number</p>
+          <p className="text-muted-foreground">
+            {answersPhone ? 'This AI employee answers your business phone number.' : 'Your business phone number is answered by another AI employee, or by none yet. Choosing this one replaces any other.'}
+            {agent.status !== 'published' && ' Callers are refused until it is live.'}
+          </p>
         </div>
+        {publishes && agent.status !== 'archived' && (
+          <ActionForm action={channelAction} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="id" value={agent.id} />
+            <input type="hidden" name="channel" value="phone" />
+            <input type="hidden" name="use" value={answersPhone ? '0' : '1'} />
+            <OrgField id={org} />
+            <Button type="submit" variant="outline">
+              {answersPhone ? 'Stop answering the phone number' : 'Answer the phone number'}
+            </Button>
+          </ActionForm>
+        )}
       </div>
     </Panel>
   )

@@ -8,10 +8,10 @@ type Answer = { ok: true } | { ok: false; error: string }
 const forbidden: Answer = { ok: false, error: 'Only an owner or admin can do this.' }
 const missing: Answer = { ok: false, error: 'AI employee not found' }
 
-/** Phone calls do not exist yet, so only the browser channel can be given to someone. */
+/** Which AI employee answers the browser, and which answers the business's phone number. */
 export async function assignChannel(pool: Pool, actor: Actor, channel: string, agentId: number, use: boolean): Promise<Answer> {
   if (!can(actor.role, 'agents.publish')) return forbidden
-  if (channel !== 'browser') return { ok: false, error: 'That channel is not available yet.' }
+  if (channel !== 'browser' && channel !== 'phone') return { ok: false, error: 'That channel is not available yet.' }
   const found = await pool.query(`select 1 from ai_callers where id = $1 and workspace_id = $2 and status <> 'archived'`, [agentId, actor.workspaceId])
   if (!found.rowCount) return missing
   if (use)
