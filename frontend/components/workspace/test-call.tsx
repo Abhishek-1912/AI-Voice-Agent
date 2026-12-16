@@ -6,7 +6,7 @@ import type { TranscriptLine } from '@/lib/db/schema'
 
 type Live = { pc: RTCPeerConnection; mic: MediaStream; callId?: number; timer?: ReturnType<typeof setInterval> }
 
-export function TestCall({ callerId, leadId, use }: { callerId: number; leadId?: number; use?: 'draft' | 'published' }) {
+export function TestCall({ callerId, leadId, use, number }: { callerId?: number; leadId?: number; use?: 'draft' | 'published'; number?: string }) {
   const [lines, setLines] = useState<TranscriptLine[]>([])
   const [status, setStatus] = useState('')
   const [state, setState] = useState<'idle' | 'connecting' | 'live' | 'ending'>('idle')
@@ -74,7 +74,7 @@ export function TestCall({ callerId, leadId, use }: { callerId: number; leadId?:
         pc.addEventListener('icegatheringstatechange', done)
         setTimeout(resolve, 5000)
       })
-      const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, use, sdp: pc.localDescription!.sdp })
+      const { callId, sdp, type } = await api({ action: 'offer', callerId, leadId, use, number, sdp: pc.localDescription!.sdp })
       live.current.callId = callId
       await pc.setRemoteDescription({ sdp, type })
       setState('live')

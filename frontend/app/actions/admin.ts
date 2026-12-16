@@ -7,7 +7,9 @@ import type { FormState } from '@/app/actions/workspace'
 import { db } from '@/lib/db'
 import { payments, walletEntries, workspaces } from '@/lib/db/schema'
 import { PLANS } from '@/lib/limits'
+import { record } from '@/lib/activity'
 import { log } from '@/lib/log'
+import { assignNumber, moveNumber } from '@/lib/phone-numbers'
 import { parsePrice, parseRupees, paymentMethods } from '@/lib/money'
 import { productOwner } from '@/lib/product-owner'
 
@@ -122,4 +124,29 @@ export async function setPrice(_prev: FormState, form: FormData): Promise<FormSt
   if (!changed.length) return no('That business no longer exists.')
   log('info', 'admin.price_changed', { workspaceId: business })
   return saved('Price saved.')
+}
+
+export async function giveNumber(_prev: FormState, form: FormData): Promise<FormState> {
+  const owner = await productOwner()
+  if (!owner) return refused
+  const business = id(form, 'business')
+  if (!business) return no('Choose a business.')
+  const done = await assignNumber(business, field(form, 'number'))
+  if (!done.ok) return done
+  await record(business, owner.id, 'Was given a phone number')
+  log('info', 'admin.number_given', { workspaceId: business })
+  revalidatePath('/app/numbers')
+  return saved('Number saved.')
+}
+
+export async function changeNumber(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!(await productOwner())) return refused
+  const number = id(form, 'number')
+  const move = field(form, 'move')
+  if (!number || (move !== 'pause' && move !== 'resume' && move !== 'release')) return no('Choose pause, resume or release.')
+  const done = await moveNumber(number, move)
+  if (!done.ok) return done
+  log('info', 'admin.number_changed', { numberId: number, move })
+  revalidatePath('/app/numbers')
+  return saved(move === 'release' ? 'Number released.' : 'Saved.')
 }

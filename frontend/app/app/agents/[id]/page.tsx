@@ -60,7 +60,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       {tab === 'knowledge' && <KnowledgeTab {...shown} items={await listItems(pool, org)} />}
       {tab === 'capabilities' && <Capabilities {...shown} hours={await workingHours(org)} />}
       {tab === 'handoff' && <Handoff {...shown} team={await listMembers(org)} />}
-      {tab === 'channels' && <Channels {...shown} publishes={can(role, 'agents.publish')} chosen={(await channelAgent(pool, org, 'browser')) === agent.id} />}
+      {tab === 'channels' && <Channels {...shown} publishes={can(role, 'agents.publish')} chosen={(await channelAgent(pool, org, 'browser')) === agent.id} answersPhone={(await channelAgent(pool, org, 'phone')) === agent.id} />}
       {tab === 'versions' && <Versions {...shown} versions={versions} />}
       {tab === 'performance' && <Performance id={agent.id} days={days} tests={tests === '1'} data={await performance(org, agent.id, days, tests === '1')} />}
       {tab === 'test' && (
