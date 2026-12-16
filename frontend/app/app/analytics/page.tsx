@@ -2,13 +2,18 @@ import { CalendarCheck, CheckCircle2, Clock3, PhoneCall, PhoneForwarded } from '
 import { CallsChart } from '@/components/workspace/calls-chart'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { SameBusiness } from '@/components/workspace/same-business'
-import { businessTotals, callsByDay } from '@/lib/analytics'
+import { businessTotals, callAnalysis, callsByDay } from '@/lib/analytics'
 import { minutes } from '@/lib/usage'
 import { requireWorkspace } from '@/lib/workspace'
 
 export default async function AnalyticsPage() {
   const { id } = await requireWorkspace()
-  const [totals, days] = await Promise.all([businessTotals(id), callsByDay(id)])
+  const [totals, days, analysis] = await Promise.all([businessTotals(id), callsByDay(id), callAnalysis(id)])
+  const groups = [
+    { title: 'What callers wanted', rows: analysis.intent },
+    { title: 'How callers felt', rows: analysis.sentiment },
+    { title: 'Results you marked', rows: analysis.result },
+  ]
   const cards = [
     { label: 'Calls', value: String(totals.calls), icon: PhoneCall },
     { label: 'Minutes', value: minutes(totals.seconds), icon: Clock3 },
@@ -36,6 +41,29 @@ export default async function AnalyticsPage() {
       <Panel title="Calls in the last 7 days">
         <CallsChart days={days} />
       </Panel>
+      <div className="grid gap-4 md:grid-cols-3">
+        {groups.map((group) => (
+          <Panel key={group.title} title={group.title}>
+            {group.rows.length ? (
+              <dl className="divide-y divide-border">
+                {group.rows.map((row) => (
+                  <div key={row.name} className="flex justify-between gap-3 px-5 py-2.5 text-sm">
+                    <dt>{row.name}</dt>
+                    <dd className="font-mono">{row.calls}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="p-5 text-sm text-muted-foreground">Nothing yet.</p>
+            )}
+          </Panel>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {analysis.score.average === null
+          ? 'No calls have been scored yet.'
+          : `AI handling: ${analysis.score.average} out of 100 on average, over ${analysis.score.scored} scored calls. This is the AI’s own guess, not a measurement.`}
+      </p>
     </>
   )
 }

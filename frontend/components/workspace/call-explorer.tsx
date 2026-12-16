@@ -311,6 +311,22 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
               )}
             </Panel>
             <div className="flex flex-col gap-6">
+              {(call.intent || call.sentiment || call.score !== null) && (
+                <Panel title="Analysis (the AI’s guess)">
+                  <dl className="divide-y divide-border">
+                    {[
+                      ["Caller wanted", call.intent],
+                      ["Caller felt", call.sentiment],
+                      ["AI handling", call.score === null ? null : `${call.score} out of 100`],
+                    ].map(([label, value]) => (
+                      <div key={label} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="text-right">{value ?? "Not clear"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Panel>
+              )}
               <Panel title="Summary">
                 <p className="p-5 text-sm leading-relaxed">{call.summary}</p>
               </Panel>

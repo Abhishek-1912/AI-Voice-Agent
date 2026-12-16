@@ -96,7 +96,8 @@ def summarize(request, complete):
     answered = lifecycle.DATA / "answered"  # "label=value" on each line, when a test wants its own
     lines = answered.read_text(encoding="utf-8").splitlines() if answered.exists() else ["Name=Ravi"]
     fields = [{"label": line.partition("=")[0], "value": line.partition("=")[2]} for line in lines]
-    return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": fields}
+    return {"outcome": "Asked for a visit", "summary": "The caller asked for a visit.", "fields": fields,
+            "intent": "Booking", "sentiment": "Positive", "score": 80}
 
 
 def services(language, prompt, voice):

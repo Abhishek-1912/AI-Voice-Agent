@@ -24,7 +24,7 @@ async function callRows(workspaceId: number) {
   const rows = await db.select().from(calls).where(eq(calls.workspaceId, workspaceId)).orderBy(desc(calls.startedAt), desc(calls.id)).limit(MAX_ROWS)
   const names = new Map((await db.select({ id: aiCallers.id, name: aiCallers.name }).from(aiCallers).where(eq(aiCallers.workspaceId, workspaceId))).map((c) => [c.id, c.name]))
   return {
-    headers: ['Date', 'Contact', 'Phone', 'Direction', 'AI employee', 'Language', 'Seconds', 'Status', 'Outcome', 'Result', 'Campaign', 'Test call', 'Summary'],
+    headers: ['Date', 'Contact', 'Phone', 'Direction', 'AI employee', 'Language', 'Seconds', 'Status', 'Outcome', 'Result', 'Intent', 'Sentiment', 'AI score', 'Campaign', 'Test call', 'Summary'],
     rows: rows.map((r) => [
       india(r.startedAt),
       r.contact,
@@ -36,6 +36,9 @@ async function callRows(workspaceId: number) {
       r.status,
       redact(r.outcome),
       r.outcomeCode,
+      r.intent,
+      r.sentiment,
+      r.qualityScore,
       r.campaign,
       r.isTest ? 'Yes' : 'No',
       redact(r.summary),
