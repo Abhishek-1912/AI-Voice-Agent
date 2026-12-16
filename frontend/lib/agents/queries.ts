@@ -20,7 +20,7 @@ export async function listAgents(workspaceId: number, archived: boolean) {
   const recent = await db
     .select({ id: calls.aiCallerId, calls: sql<number>`count(*)::int`, seconds: sql<number>`coalesce(sum(${calls.durationSec}), 0)::int` })
     .from(calls)
-    .where(and(eq(calls.workspaceId, workspaceId), gte(calls.startedAt, new Date(Date.now() - 7 * 86_400_000))))
+    .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false), gte(calls.startedAt, new Date(Date.now() - 7 * 86_400_000))))
     .groupBy(calls.aiCallerId)
   const { rows: live } = await pool.query<{ id: number; config: AgentConfig; draft: AgentConfig }>(
     `select a.id, v.config, a.draft from ai_callers a join agent_versions v on v.id = a.published_version_id where a.workspace_id = $1`,

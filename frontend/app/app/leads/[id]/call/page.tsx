@@ -70,7 +70,7 @@ export default async function CallLeadPage({
             ) : (
               <>
                 <p className="px-5 pb-3 text-sm text-muted-foreground">
-                  This is a browser test: you play {lead.name}. No phone rings yet.
+                  TEST MODE: a browser test where you play {lead.name}. No phone rings, and it is not counted as a real call.
                 </p>
                 <TestCall key={caller.id} callerId={caller.id} leadId={lead.id} />
               </>

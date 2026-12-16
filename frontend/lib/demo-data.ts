@@ -39,6 +39,8 @@ export type CallRecord = {
   status: 'Completed' | 'Transferred' | 'No answer' | 'Busy' | 'Failed'
   outcome: string
   campaign: string | null
+  /** A simulated call: no phone rang. */
+  isTest?: boolean
   cost: number
   startedAt: string
   summary: string

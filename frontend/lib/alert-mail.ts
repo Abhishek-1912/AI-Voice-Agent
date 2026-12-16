@@ -24,13 +24,14 @@ export async function alertMail(job: Job) {
   )
   const site = process.env.BETTER_AUTH_URL
   const text = [
+    ...(call.isTest ? ['TEST MODE: this was a browser test call. No phone rang.', ''] : []),
     booked ? 'A caller booked an appointment.' : 'A caller answered all your required questions.',
     '',
     `AI employee: ${call.agent}`,
     `Call started: ${when(call.startedAt)}`,
     ...(booked ? [`Appointment: ${when(booked.startsAt)}`] : []),
     ...(booked && call.qualified ? ['This caller is also a qualified lead.'] : []),
-    call.leadId ? `Contact: ${call.contact}, ${call.phone}` : 'This was a browser test call.',
+    ...(call.leadId ? [`Contact: ${call.contact}, ${call.phone}`] : []),
     '',
     `See it: ${site}/app/${booked ? 'appointments' : 'calls'}`,
     `To stop these emails: ${site}/app/business`,

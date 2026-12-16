@@ -64,6 +64,7 @@ export async function getCalls(): Promise<CallRecord[]> {
     status: r.status as CallRecord['status'],
     outcome: redact(r.outcome),
     campaign: r.campaign,
+    isTest: r.isTest,
     cost: Number(r.cost),
     startedAt: formatIST(r.startedAt),
     // Hidden again here, for words saved before the rule.

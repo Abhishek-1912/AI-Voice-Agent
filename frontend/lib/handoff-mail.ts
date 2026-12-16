@@ -26,12 +26,13 @@ export async function handoffMail(job: Job) {
   const to = team.some((m) => m.id === chosen) ? team.filter((m) => m.id === chosen) : team.filter((m) => m.role === 'owner')
   const when = call.startedAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
   const text = [
+    ...(call.isTest ? ['TEST MODE: this was a browser test call. No phone rang.', ''] : []),
     'A caller is waiting for someone to call them back.',
     '',
     `AI employee: ${call.agent}`,
     `Call started: ${when}`,
     `Reason: ${call.handoffReason}`,
-    call.leadId ? `Contact: ${call.contact}, ${call.phone}` : 'This was a browser test call.',
+    ...(call.leadId ? [`Contact: ${call.contact}, ${call.phone}`] : []),
     '',
     `See the call: ${process.env.BETTER_AUTH_URL}/app/calls`,
   ].join('\n')

@@ -106,7 +106,8 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
       agentVersionId: use === 'draft' ? null : version!.id,
       agentVersion: use === 'draft' ? 'draft' : `v${version!.number}`,
       channel: input.channel,
-      isTest: !lead && (!input.incoming || input.incoming.practice),
+      // Anything played in a browser is a simulation, also when it is about a real lead. No phone rang.
+      isTest: input.incoming ? input.incoming.practice : input.channel === 'browser',
       contact: lead?.name ?? (input.incoming ? 'Caller' : 'Browser test'),
       phone: lead?.phone ?? input.incoming?.from ?? '—',
       direction: lead ? 'Outbound' : 'Inbound',
