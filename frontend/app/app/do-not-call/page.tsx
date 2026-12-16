@@ -1,8 +1,10 @@
 import { connection } from 'next/server'
+import { CallingRulesForm } from '@/components/workspace/calling-rules-form'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
 import { SameBusiness } from '@/components/workspace/same-business'
 import { AddSuppressionForm, RemoveSuppressionForm } from '@/components/workspace/suppression-forms'
 import { pool } from '@/lib/db'
+import { settingsFor } from '@/lib/outbound'
 import { can } from '@/lib/permissions'
 import { list } from '@/lib/suppression'
 import { requireWorkspace } from '@/lib/workspace'
@@ -19,10 +21,14 @@ export default async function DoNotCallPage() {
   await connection()
   const { id: org, role } = await requireWorkspace()
   const numbers = await list(pool, org)
+  const rules = await settingsFor(pool, org)
   return (
     <>
       <SameBusiness id={org} />
       <PageHeader title="Do Not Call" description="Numbers your AI employees will never call, even if the lead is deleted and added again." />
+      <Panel title="Calling rules (TEST MODE)">
+        <CallingRulesForm org={org} rules={rules} canEdit={can(role, 'business.edit')} />
+      </Panel>
       <Panel title="Add a number">
         <AddSuppressionForm org={org} />
       </Panel>

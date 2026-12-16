@@ -1,4 +1,5 @@
 import 'server-only'
+import { OUTBOUND_ENABLED } from '@/lib/outbound'
 import { BLOCKED, isSuppressed } from '@/lib/suppression'
 import { and, eq, gte, ne } from 'drizzle-orm'
 import { statusFor } from '@/lib/call-state'
@@ -76,6 +77,9 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   const found = await agentFor(workspaceId, agentId)
   if (!found) return refused(404, 'AI employee not found')
   const { agent, version } = found
+
+  // A phone call that is not someone ringing in would be an outbound call. That is not switched on (lib/outbound.ts).
+  if (input.channel === 'phone' && !input.incoming && !OUTBOUND_ENABLED) return refused(403, 'Outbound phone calling is not switched on.')
 
   let lead: typeof leads.$inferSelect | undefined
   if (leadId !== undefined) {
