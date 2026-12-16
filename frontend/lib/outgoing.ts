@@ -9,6 +9,7 @@ import type { LookupFunction } from 'node:net'
 import { pool } from '@/lib/db'
 import { hookUrlProblem, isPublicIp } from '@/lib/hook-address'
 import { log } from '@/lib/log'
+import { redact } from '@/lib/redact'
 
 const MAX_TRIES = 5
 export const allowLocalHooks = () => process.env.WEBHOOK_ALLOW_LOCAL === '1'
@@ -83,6 +84,8 @@ async function deliver(due: Due) {
     // Deleted since it was queued.
     if (!rows.length) return remove()
     data = rows[0]
+    // Saved before redaction, it may still carry a card, ID or code number.
+    if (typeof rows[0].outcome === 'string') rows[0].outcome = redact(rows[0].outcome)
   }
   const body = JSON.stringify({ id: Number(due.id), event: due.event, business: due.business, sentAt: new Date().toISOString(), data })
   const result = await post(due.url, body, due.secret)

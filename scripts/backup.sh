@@ -23,6 +23,9 @@ fi
 if [ "$what" = redis ] || [ "$what" = all ]; then
   redis_url=${REDIS_URL:-}
   [ -n "$redis_url" ] || [ -z "${REDIS_URL_FILE:-}" ] || redis_url=$(cat "$REDIS_URL_FILE")
+  # On your own computer, start.sh keeps the Redis password here.
+  local_password="$(dirname "$0")/../.redisdata/password"
+  [ -n "$redis_url" ] || [ ! -s "$local_password" ] || redis_url="redis://:$(cat "$local_password")@127.0.0.1:6379/0"
   split_address "${redis_url:-redis://127.0.0.1:6379/0}"
   [ -z "$address_password" ] || export REDISCLI_AUTH="$address_password"
   redis-cli ${address_user:+--user "$address_user"} -u "$address" --rdb "$folder/redis-$stamp.part" >/dev/null

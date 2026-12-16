@@ -110,7 +110,7 @@ describe('phone numbers and incoming calls', { timeout: 300_000 }, () => {
     assert.match((await t.request('/app/numbers', { cookie: a.cookie })).text, /Try it: a practice call/)
   })
 
-  test('a practice call is answered, saved as a phone call and paid from the wallet', async () => {
+  test('a practice call (TEST MODE) is answered and saved as a phone call, and costs nothing', async () => {
     await setBalance(a, 10000)
     const answered = await practice(a, '98765 43210')
     assert.equal(answered.status, 200, answered.text)
@@ -119,8 +119,8 @@ describe('phone numbers and incoming calls', { timeout: 300_000 }, () => {
     assert.equal(row.ai_caller_id, a.callerId)
     await t.report(t.endedEvent(a, row, { seconds: 60 }))
     await t.finished(row.id)
-    const charge = await t.one(`select amount_paise from wallet_entries where workspace_id = $1 and kind = 'call' and ref = $2`, [a.id, row.session_id])
-    assert.equal(charge.amount_paise, -600)
+    assert.equal((await t.rows(`select 1 from wallet_entries where workspace_id = $1 and ref = $2`, [a.id, row.session_id])).length, 0)
+    assert.equal((await t.rows(`select 1 from usage_events where session_id = $1`, [row.session_id])).length, 1, 'the minutes still count towards the daily limit')
   })
 
   test('nobody can practice-call another business’s number', async () => {
@@ -165,7 +165,13 @@ describe('phone numbers and incoming calls', { timeout: 300_000 }, () => {
     const refused = await provider({ to: '+919876543210', from: '+919000000001', sdp: 'x' })
     assert.deepEqual([refused.json.accept, refused.json.reason], [false, 'wallet'])
     assert.equal(await callsOf(a), before)
-    assert.match((await practice(a, '+919876543210')).text, /wallet/i)
+    // A practice call needs no money and holds none. The real calls left running above are ended first.
+    await t.db.query(`update calls set state = 'COMPLETED' where workspace_id = $1`, [a.id])
+    const practised = await practice(a, '+919876543210')
+    assert.equal(practised.status, 200, practised.text)
+    await setBalance(a, 600)
+    assert.equal((await provider({ to: '+919876543210', from: '+919000000001', sdp: 'x' })).json.accept, true, 'the running practice call holds no money')
+    await t.db.query(`update calls set state = 'COMPLETED' where workspace_id = $1`, [a.id])
     await setBalance(a, 10000)
     assert.equal((await provider({ to: '+919876543210', from: '+919000000001', sdp: 'x' })).json.accept, true)
   })

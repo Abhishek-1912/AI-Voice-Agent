@@ -1,6 +1,8 @@
 import 'server-only'
+import { redact, redactLines } from '../redact'
+import { phoneKey, suppressedNumbers } from '../suppression'
 import { desc, eq } from 'drizzle-orm'
-import { db } from '@/lib/db'
+import { db, pool } from '@/lib/db'
 import { clockTime } from '@/lib/hours'
 import { aiCallers, calls, leads, workspaces } from '@/lib/db/schema'
 import { requireWorkspace } from '@/lib/workspace'
@@ -24,6 +26,8 @@ export function formatIST(date: Date) {
 export async function getLeads(): Promise<Lead[]> {
   const { id } = await requireWorkspace()
   const rows = await db.select().from(leads).where(eq(leads.workspaceId, id)).orderBy(desc(leads.updatedAt), desc(leads.id))
+  const proven = new Set((await pool.query<{ lead_id: number }>(`select distinct lead_id from consent_records where workspace_id = $1 and status = 'granted'`, [id])).rows.map((r) => r.lead_id))
+  const listed = await suppressedNumbers(pool, id)
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -34,6 +38,8 @@ export async function getLeads(): Promise<Lead[]> {
     budget: r.budget || '—',
     interest: r.interest || '—',
     consent: r.consent as Lead['consent'],
+    proof: proven.has(r.id),
+    suppressed: listed.has(phoneKey(r.phone)),
     lastActivity: r.lastActivity || `Added · ${formatIST(r.createdAt)}`,
   }))
 }
@@ -52,17 +58,18 @@ export async function getCalls(): Promise<CallRecord[]> {
     agentId: r.aiCallerId,
     agentName: names.get(r.aiCallerId ?? 0) ?? r.agent,
     qualified: r.qualified,
-    handoffReason: r.handoffReason,
+    handoffReason: redact(r.handoffReason ?? ''),
     language: r.language,
     durationSec: r.durationSec,
     status: r.status as CallRecord['status'],
-    outcome: r.outcome,
+    outcome: redact(r.outcome),
     campaign: r.campaign,
     cost: Number(r.cost),
     startedAt: formatIST(r.startedAt),
-    summary: r.summary,
-    fields: r.fields,
-    transcript: r.transcript,
+    // Hidden again here, for words saved before the rule.
+    summary: redact(r.summary),
+    fields: r.fields.map((f) => ({ label: f.label, value: redact(f.value) })),
+    transcript: redactLines(r.transcript),
     hasRecording: Boolean(r.sessionId) && !r.recordingDeletedAt && r.durationSec > 0,
     running: (activeStates as readonly string[]).includes(r.state ?? ''),
   }))

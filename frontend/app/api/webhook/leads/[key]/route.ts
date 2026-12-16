@@ -1,5 +1,7 @@
 import { and, count, eq, gt, isNull, or, sql } from 'drizzle-orm'
-import { db } from '@/lib/db'
+import { addLeads, type NewLead } from '@/lib/consent'
+import { todayInIndia, WORDING_MAX } from '@/lib/consent-rules'
+import { db, pool } from '@/lib/db'
 import { leads, workspaces } from '@/lib/db/schema'
 import { indianMobile } from '@/lib/leads-import'
 
@@ -37,18 +39,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
     .where(and(eq(leads.workspaceId, workspace.id), gt(leads.createdAt, sql`now() - interval '1 hour'`)))
   if (recent.n >= 2000) return reply({ error: 'Too many enquiries this hour' }, 429)
 
-  const added = await db
-    .insert(leads)
-    .values({
-      workspaceId: workspace.id,
-      name,
-      phone,
-      source: get('source', 60) || 'Webhook',
-      interest: get('interest', 120) || null,
-      consent: ['yes', 'verified', 'true'].includes(get('consent', 10).toLowerCase()) ? 'Verified' : 'Missing',
-    })
-    .onConflictDoNothing()
-    .returning({ id: leads.id })
+  // "Verified" needs the words the person saw. A bare "yes" is not evidence, so the lead is saved without consent.
+  const saidYes = ['yes', 'verified', 'true'].includes(get('consent', 10).toLowerCase())
+  const wording = get('consent_text', WORDING_MAX)
+  const lead = { name, phone, source: get('source', 60) || 'Webhook', interest: get('interest', 120) || null }
+  const row: NewLead =
+    saidYes && wording
+      ? { ...lead, status: 'Verified', evidence: { method: 'website_form', wording, obtainedOn: todayInIndia() } }
+      : { ...lead, status: 'Missing' }
+  const added = await addLeads(pool, { workspaceId: workspace.id, userId: null, role: 'member' }, [row], 'webhook')
 
-  return added.length ? reply({ added: true }, 201) : reply({ added: false, reason: 'This number is already a lead' }, 200)
+  if (!added.length) return reply({ added: false, reason: 'This number is already a lead' }, 200)
+  const note = saidYes && !wording ? { note: 'Saved without consent. Also send consent_text: the words the person agreed to.' } : {}
+  return reply({ added: true, ...note }, 201)
 }

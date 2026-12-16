@@ -1,3 +1,4 @@
+import { redact, redactLines } from '@/lib/redact'
 import { and, eq, inArray } from 'drizzle-orm'
 import { startAgentCall } from '@/lib/agents/runtime'
 import { fail } from '@/lib/api'
@@ -53,13 +54,13 @@ async function iceServers(workspaceId: number) {
 
 async function sync(call: Call) {
   const saved = (done: boolean) =>
-    Response.json({ transcript: call.transcript, done, state: call.state, summary: done ? call.summary : '' })
+    Response.json({ transcript: redactLines(call.transcript), done, state: call.state, summary: done ? redact(call.summary) : '' })
   if (isFinished(call.state!)) return saved(call.processing === 'done')
   // Still running: show the lines as they are heard.
   const response = await voice(`/live/transcript/${call.sessionId}`)
   if (!response.ok) return saved(false)
   const live: { lines: Call['transcript'] } = await response.json()
-  return Response.json({ transcript: live.lines, done: false, state: call.state, summary: '' })
+  return Response.json({ transcript: redactLines(live.lines), done: false, state: call.state, summary: '' })
 }
 
 async function end(call: Call) {

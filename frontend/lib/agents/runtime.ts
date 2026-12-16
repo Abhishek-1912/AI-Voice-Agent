@@ -1,4 +1,7 @@
 import 'server-only'
+import { PRACTICE_CAMPAIGN } from '@/lib/money'
+import { OUTBOUND_ENABLED } from '@/lib/outbound'
+import { BLOCKED, isSuppressed } from '@/lib/suppression'
 import { and, eq, gte, ne } from 'drizzle-orm'
 import { statusFor } from '@/lib/call-state'
 import { createCall } from '@/lib/calls'
@@ -76,10 +79,14 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   if (!found) return refused(404, 'AI employee not found')
   const { agent, version } = found
 
+  // A phone call that is not someone ringing in would be an outbound call. That is not switched on (lib/outbound.ts).
+  if (input.channel === 'phone' && !input.incoming && !OUTBOUND_ENABLED) return refused(403, 'Outbound phone calling is not switched on.')
+
   let lead: typeof leads.$inferSelect | undefined
   if (leadId !== undefined) {
     ;[lead] = await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.workspaceId, workspaceId)))
     if (!lead) return refused(404, 'Lead not found')
+    if (await isSuppressed(pool, workspaceId, lead.phone)) return refused(403, BLOCKED)
     if (lead.consent !== 'Verified' || lead.stage === 'Do Not Contact') return refused(403, 'This lead cannot be called')
   }
 
@@ -105,7 +112,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
       direction: lead ? 'Outbound' : 'Inbound',
       agent: config.name,
       language: config.language,
-      campaign: input.incoming ? (input.incoming.practice ? 'Practice call' : 'Incoming call') : 'Browser test',
+      campaign: input.incoming ? (input.incoming.practice ? PRACTICE_CAMPAIGN : 'Incoming call') : 'Browser test',
     },
     config.maxCallSeconds,
   )

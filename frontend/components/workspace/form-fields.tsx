@@ -27,17 +27,19 @@ export function SelectField({
   options,
   defaultValue,
   className,
+  onChange,
 }: {
   label: string
   name: string
   options: readonly string[]
   defaultValue?: string
   className?: string
+  onChange?: (value: string) => void
 }) {
   return (
     <label className={cn('flex flex-col gap-1.5 text-sm', className)}>
       <span className="text-muted-foreground">{label}</span>
-      <select name={name} defaultValue={defaultValue} className={control}>
+      <select name={name} defaultValue={defaultValue} className={control} onChange={onChange && ((e) => onChange(e.target.value))}>
         {options.map((o) => (
           <option key={o}>{o}</option>
         ))}

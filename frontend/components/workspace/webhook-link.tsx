@@ -20,7 +20,7 @@ export async function WebhookLink() {
       <div className="flex flex-col gap-2 p-5 text-sm">
         <p className="text-muted-foreground">
           Your website, Pabbly or Zapier can send new enquiries to this link with name and phone. Optional: interest,
-          source, consent (yes).
+          source, consent (yes) and consent_text (the words the person agreed to; without it the lead is saved without consent).
         </p>
         <code className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-xs select-all">
           {`${scheme}://${host}/api/webhook/leads/${key}`}

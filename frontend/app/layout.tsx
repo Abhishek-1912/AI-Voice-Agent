@@ -1,5 +1,6 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
 import { DM_Sans, Geist_Mono, Manrope } from 'next/font/google'
 import './globals.css'
 
@@ -21,15 +22,17 @@ export const viewport: Viewport = {
 // Runs while the page is still loading, so a saved dark choice never flashes light first.
 const applyTheme = "try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}"
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // proxy.ts makes a new secret number for every request; the policy lets only scripts that carry it run.
+  const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang="en" suppressHydrationWarning className={`bg-background ${dmSans.variable} ${manrope.variable} ${geistMono.variable}`}>
       <body className="font-sans antialiased">
-        <script dangerouslySetInnerHTML={{ __html: applyTheme }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: applyTheme }} />
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

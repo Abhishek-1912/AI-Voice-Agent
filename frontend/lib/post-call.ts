@@ -1,4 +1,5 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
+import { redact, redactLines } from '@/lib/redact'
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { collectOf, type AgentConfig } from '@/lib/agents/config'
 import { db } from '@/lib/db'
@@ -53,7 +54,7 @@ const spoke = (call: Call) => call.transcript.some((line) => line.speaker === 'C
 
 async function summarise(call: Call, config?: AgentConfig): Promise<Summary> {
   if (!spoke(call)) return { outcome: 'No conversation', summary: 'Nothing was said on this call.', fields: [] }
-  const response = await voice('/live/summary', { method: 'POST', body: { transcript: call.transcript, collect: await detailsOf(call, config) } }).catch(
+  const response = await voice('/live/summary', { method: 'POST', body: { transcript: redactLines(call.transcript), collect: await detailsOf(call, config) } }).catch(
     () => null,
   )
   if (!response?.ok) throw new JobError(`summary service ${response ? `answered ${response.status}` : 'could not be reached'}`)
@@ -73,7 +74,13 @@ async function save(job: Job, result: Summary, booking: string, qualified: boole
   await db.transaction(async (tx) => {
     await tx
       .update(calls)
-      .set({ summary: booking + result.summary, outcome: result.outcome, fields: result.fields, processing: 'done', qualified })
+      .set({
+        summary: booking + redact(result.summary),
+        outcome: redact(result.outcome),
+        fields: result.fields.map((f) => ({ label: f.label, value: redact(f.value) })),
+        processing: 'done',
+        qualified,
+      })
       .where(mine(job))
     // With the result, so a call that has one cannot lose its email. One per call; the job decides what it says.
     if (qualified || booking)

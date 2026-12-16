@@ -1,7 +1,11 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
+import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
 
 export const metadata: Metadata = { title: 'Terms of use — UpliftCalls' }
+
+const credit = rupees(WELCOME_PAISE)
+const price = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
 
 const sections = [
   {
@@ -22,7 +26,7 @@ const sections = [
   },
   {
     heading: 'Price and payment',
-    body: 'Early access is free, with a daily limit, and nothing is charged. When paid plans start, the price is shown and confirmed with you before you pay.',
+    body: `It costs nothing to join. A new business gets ${credit} of free calling credit, and calls use the wallet at ${price} a minute, with a daily limit. To add money you contact us. A different price is shown to you before you pay.`,
   },
   {
     heading: 'Governing law',

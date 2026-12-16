@@ -105,6 +105,16 @@ describe('outgoing webhooks', { timeout: 200_000 }, () => {
     assert.doesNotMatch(sent.body, /SECRET/)
   })
 
+  test('a code number saved in an old outcome is hidden before it is sent', async () => {
+    const { rows } = await t.db.query(
+      `insert into calls (workspace_id, contact, phone, direction, agent, status, outcome, state, processing) values ($1, 'Old', '+919000000009', 'Inbound', 'Test', 'Completed', 'Gave OTP 482913', 'COMPLETED', 'pending') returning id`,
+      [a.id],
+    )
+    await t.db.query(`update calls set processing = 'done' where id = $1`, [rows[0].id])
+    await arrives('call.finished', 2)
+    assert.equal(of('call.finished')[1].data.data.outcome, 'Gave OTP [hidden]')
+  })
+
   test('a refused message is tried again, and the page says how the last one went', async () => {
     answer = 500
     await lead('Deepa Retry', '+919000000007')

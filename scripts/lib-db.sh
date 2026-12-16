@@ -44,4 +44,24 @@ use_database() {
   split_address "$full_url"
   [ -z "$address_password" ] || export PGPASSWORD="$address_password"
   database_url="$scheme://${address_user:+$address_user@}${address#*://}"
+  # The password can also follow the question mark.
+  case $database_url in
+    *[?\&]password=*)
+      query=${database_url#*\?}
+      database_url=${database_url%%\?*}
+      kept=
+      old_ifs=$IFS
+      IFS='&'
+      set -f
+      for part in $query; do
+        case $part in
+          password=*) PGPASSWORD=$(unescape "${part#password=}"); export PGPASSWORD ;;
+          *) kept="${kept:+$kept&}$part" ;;
+        esac
+      done
+      set +f
+      IFS=$old_ifs
+      database_url="$database_url${kept:+?$kept}"
+      ;;
+  esac
 }
