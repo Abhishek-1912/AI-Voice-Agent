@@ -136,7 +136,7 @@ export function LeadsTable({ org, business, leads, canImport, canDelete }: { org
               {rows.map((l) => (
                 <tr key={l.id} className="hover:bg-muted/50">
                   <td className="px-4 py-3 whitespace-nowrap">
-                    <span className="block font-medium">{l.name}</span>
+                    <Link href={`/app/leads/${l.id}`} className="block font-medium hover:underline">{l.name}</Link>
                     <span className="font-mono text-xs text-muted-foreground">
                       {l.phone}
                     </span>

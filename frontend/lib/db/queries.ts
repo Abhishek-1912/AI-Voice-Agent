@@ -63,6 +63,7 @@ export async function getCalls(): Promise<CallRecord[]> {
     durationSec: r.durationSec,
     status: r.status as CallRecord['status'],
     outcome: redact(r.outcome),
+    result: r.outcomeCode,
     campaign: r.campaign,
     cost: Number(r.cost),
     startedAt: formatIST(r.startedAt),
