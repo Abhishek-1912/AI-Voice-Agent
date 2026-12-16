@@ -1,3 +1,4 @@
+import { platformEnv } from '@/lib/platform-settings'
 import 'server-only'
 import { pool } from '@/lib/db'
 import { log } from '@/lib/log'
@@ -31,7 +32,7 @@ async function suspended(workspaceId: number) {
 }
 
 async function spend(workspaceId: number) {
-  const limit = Number(process.env.ORG_DAILY_TEST_MESSAGES || 200)
+  const limit = Number((await platformEnv()).ORG_DAILY_TEST_MESSAGES || 200)
   if (!(limit > 0)) return false
   const { rowCount } = await pool.query(
     `insert into test_usage (workspace_id, day, messages) values ($1, (now() at time zone 'Asia/Kolkata')::date, 1)

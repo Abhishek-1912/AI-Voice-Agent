@@ -19,6 +19,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
   const id = Number((await params).id)
   const business = Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? await oneBusiness(id) : undefined
   if (!business) notFound()
+  const standard = await priceFor(null)
 
   return (
     <>
@@ -80,7 +81,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
             <input type="hidden" name="business" value={business.id} />
             <Field
               key={business.price}
-              label={`Rupees. Empty = standard (${rupees(priceFor(null))})`}
+              label={`Rupees. Empty = standard (${rupees(standard)})`}
               name="price"
               inputMode="decimal"
               defaultValue={business.price === null ? '' : String(business.price / 100)}

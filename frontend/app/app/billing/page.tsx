@@ -26,7 +26,7 @@ export default async function BillingPage() {
     historyOf(workspace.id, 30),
     db.select({ price: workspaces.pricePaisePerMinute }).from(workspaces).where(eq(workspaces.id, workspace.id)),
   ])
-  const price = priceFor(own?.price ?? null)
+  const price = await priceFor(own?.price ?? null)
   const current = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
   const now = months.find((m) => m.month === current) ?? { calls: 0, seconds: 0 }
 

@@ -1,4 +1,5 @@
 // Tells the owners that the wallet is nearly empty. No words from any call go into the email.
+import { platformEnv } from '@/lib/platform-settings'
 import { eq } from 'drizzle-orm'
 import { db, pool } from '@/lib/db'
 import { workspaces } from '@/lib/db/schema'
@@ -13,10 +14,11 @@ export async function lowBalanceMail(job: Job) {
     .from(workspaces)
     .where(eq(workspaces.id, job.workspaceId))
   if (!business || business.deleting) return
-  const price = pricePerMinute(business.price, process.env)
+  const env = await platformEnv()
+  const price = pricePerMinute(business.price, env)
   const balance = await balanceOf(job.workspaceId)
   // Topped up since the call: nothing to warn about.
-  if (price <= 0 || balance >= lowBalanceBelow(price, process.env)) return
+  if (price <= 0 || balance >= lowBalanceBelow(price, env)) return
 
   const { rows: owners } = await pool.query<{ email: string }>(
     `select u.email from memberships m join "user" u on u.id = m.user_id where m.workspace_id = $1 and m.role = 'owner'`,

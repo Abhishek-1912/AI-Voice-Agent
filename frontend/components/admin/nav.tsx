@@ -13,6 +13,7 @@ const links = [
   ['/admin/numbers', 'Phone numbers'],
   ['/admin/demos', 'Demo requests'],
   ['/admin/health', 'System health'],
+  ['/admin/settings', 'Settings'],
   ['/admin/audit', 'Audit log'],
 ] as const
 

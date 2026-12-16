@@ -1,3 +1,4 @@
+import { platformEnv } from '@/lib/platform-settings'
 import 'server-only'
 import { redact, redactLines } from '@/lib/redact'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +39,7 @@ export async function createCall(
   atMost = Infinity,
 ): Promise<{ ok: true; call: typeof calls.$inferSelect; limits: Limits } | { ok: false; error: string }> {
   const limits = limitsFrom(process.env, business)
+  const env = await platformEnv()
   return db.transaction(async (tx) => {
     // One lock for every business: some limits are shared, and two calls must not both take the last line.
     await tx.execute(sql`select pg_advisory_xact_lock(7301)`)
@@ -65,7 +67,7 @@ export async function createCall(
         (coalesce((select sum(seconds) from used), 0) + coalesce((select sum(max_seconds) from running), 0))::int as "totalSeconds",
         (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls"`)
     // What the wallet can pay for, after the calls already running, which hold their longest length.
-    const price = values.campaign === PRACTICE_CAMPAIGN ? 0 : pricePerMinute(usable.price, process.env)
+    const price = values.campaign === PRACTICE_CAMPAIGN ? 0 : pricePerMinute(usable.price, env)
     let walletSeconds: number | null = null
     if (price > 0) {
       const {
@@ -132,6 +134,7 @@ function timings(sent: unknown) {
  * The same report can arrive many times; it has its effect once. Anything but 2xx or 404 is sent again. What is made from the call is a background job.
  */
 export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
+  const env = await platformEnv()
   const mine = and(eq(calls.id, event.callId), eq(calls.workspaceId, event.workspaceId), eq(calls.sessionId, event.sessionId))
   const [call] = await db.select().from(calls).where(mine)
   if (!call) return 404
@@ -206,16 +209,16 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
     }
     // Charged with the minutes, once for each call. A repeated report that says the call was longer raises the charge.
     const practice = call.campaign === PRACTICE_CAMPAIGN
-    const cost = connected && !practice ? callCost(seconds, pricePerMinute(business?.price ?? null, process.env)) : 0
+    const cost = connected && !practice ? callCost(seconds, pricePerMinute(business?.price ?? null, env)) : 0
     if (saved.length && cost > 0)
       await tx
         .insert(walletEntries)
         .values({ workspaceId: event.workspaceId, amountPaise: -cost, kind: 'call', ref: event.sessionId })
         .onConflictDoUpdate({ target: [walletEntries.kind, walletEntries.ref], set: { amountPaise: sql`least(${walletEntries.amountPaise}, excluded.amount_paise)` } })
     // Each time the balance falls low, the owners are told once. A healthy balance (a top-up) lets it tell again.
-    const price = pricePerMinute(business?.price ?? null, process.env)
+    const price = pricePerMinute(business?.price ?? null, env)
     if (saved.length && connected && !practice && price > 0 && !business?.deleting) {
-      const low = lowBalanceBelow(price, process.env)
+      const low = lowBalanceBelow(price, env)
       const { rows } = await tx.execute<{ balance: string }>(sql`select coalesce(sum(amount_paise), 0) as balance from wallet_entries where workspace_id = ${event.workspaceId}`)
       if (Number(rows[0].balance) < low) {
         const first = await tx.update(workspaces).set({ lowBalanceMailed: true }).where(and(eq(workspaces.id, event.workspaceId), eq(workspaces.lowBalanceMailed, false))).returning({ id: workspaces.id })

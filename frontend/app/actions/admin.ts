@@ -9,6 +9,8 @@ import { payments, walletEntries, workspaces } from '@/lib/db/schema'
 import { PLANS } from '@/lib/limits'
 import { record } from '@/lib/activity'
 import { audit } from '@/lib/platform-audit'
+import { storedSettings } from '@/lib/platform-settings'
+import { settingFields } from '@/lib/setting-fields'
 import { log } from '@/lib/log'
 import { assignNumber, moveNumber } from '@/lib/phone-numbers'
 import { parsePrice, parseRupees, paymentMethods } from '@/lib/money'
@@ -214,4 +216,27 @@ export async function setUserDisabled(_prev: FormState, form: FormData): Promise
   })
   if (!changed) return no('That person no longer exists.')
   return saved(disable ? 'Disabled and signed out.' : 'Enabled.')
+}
+
+export async function saveSettings(_prev: FormState, form: FormData): Promise<FormState> {
+  const owner = await productOwner()
+  if (!owner) return refused
+  const reason = reasonOf(form)
+  if (!reason) return no(NEEDS_REASON)
+  const chosen: Record<string, number> = {}
+  for (const f of settingFields) {
+    const typed = field(form, f.name)
+    if (!typed) continue
+    const found = (f.money ? /^\d{1,7}(\.\d{1,2})?$/ : /^\d{1,7}$/).test(typed)
+    const value = Math.round(Number(typed) * (f.money ? 100 : 1))
+    if (!found || value > f.max) return no(`Check “${f.label}”.`)
+    chosen[f.key] = value
+  }
+  const before = await storedSettings()
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`delete from platform_settings`)
+    for (const [key, value] of Object.entries(chosen)) await tx.execute(sql`insert into platform_settings (key, value) values (${key}, ${value})`)
+    await audit(tx, owner, { action: 'settings.changed', before, after: chosen, reason })
+  })
+  return saved('Settings saved.')
 }
