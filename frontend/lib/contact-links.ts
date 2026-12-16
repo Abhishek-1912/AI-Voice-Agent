@@ -37,4 +37,5 @@ export function calendarLink({ name, business, startsAt }: { name: string; busin
 }
 
 /** The same rule as for calls from the app: consent is recorded, and the person is not marked Do Not Contact. */
-export const mayContact = (lead: { consent: string; stage: string }) => lead.consent === 'Verified' && lead.stage !== 'Do Not Contact'
+export const mayContact = (lead: { consent: string; stage: string; suppressed?: boolean }) =>
+  !lead.suppressed && lead.consent === 'Verified' && lead.stage !== 'Do Not Contact'

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
 import pg from 'pg'
 import * as consent from '../../lib/consent.ts'
+import * as dnc from '../../lib/suppression.ts'
 import { APP, start } from './harness.mjs'
 
 let t, pool, a, b, owner, member, stranger
@@ -84,6 +85,12 @@ describe('recording consent', { timeout: 120_000 }, () => {
     assert.match(refused.error, /owner or admin/i)
     assert.equal((await lead(id)).consent, 'Revoked')
     assert.equal((await records(id)).length, 2)
+    // The withdrawal also put the number on Do Not Call, so it has to be taken off first.
+    assert.match((await consent.setConsent(pool, owner, id, 'granted', said, 'consent_screen')).error, /Do Not Call/)
+    const key = dnc.phoneKey((await lead(id)).phone)
+    const entry = (await dnc.list(pool, a.id)).find((e) => e.phone === key)
+    assert.equal((await dnc.remove(pool, owner, entry.id, 'they asked to be called again')).ok, true)
+    assert.equal((await consent.setConsent(pool, member, id, 'granted', said, 'consent_screen')).ok, false)
     assert.equal((await consent.setConsent(pool, owner, id, 'granted', said, 'consent_screen')).ok, true)
   })
 

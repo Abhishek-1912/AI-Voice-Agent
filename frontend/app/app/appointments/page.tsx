@@ -1,3 +1,5 @@
+import { suppressedNumbers } from '@/lib/suppression'
+import { pool } from '@/lib/db'
 import { and, asc, eq, gte, ne, sql } from 'drizzle-orm'
 import { connection } from 'next/server'
 import { setAppointmentStatus } from '@/app/actions/workspace'
@@ -38,6 +40,7 @@ export default async function AppointmentsPage() {
     .from(leads)
     .where(eq(leads.workspaceId, workspace.id))
   const blocked = new Set(people.filter((p) => p.consent === 'Revoked' || p.stage === 'Do Not Contact').map((p) => internationalNumber(p.phone)))
+  for (const number of await suppressedNumbers(pool, workspace.id)) blocked.add(number)
 
   return (
     <>

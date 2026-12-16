@@ -154,7 +154,7 @@ export function LeadsTable({ org, business, leads, canImport, canDelete }: { org
                         message={`Hello ${l.name}, this is ${business}. Thank you for your interest. How can we help you?`}
                       />
                     ) : (
-                      <span className="text-xs text-muted-foreground">No consent</span>
+                      <span className="text-xs text-muted-foreground">{l.suppressed ? "Do Not Call" : "No consent"}</span>
                     )}
                   </td>
                   <td className="px-4 py-3">

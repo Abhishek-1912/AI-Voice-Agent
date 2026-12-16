@@ -1,4 +1,5 @@
 import 'server-only'
+import { phoneKey, suppressedNumbers } from '../suppression'
 import { desc, eq } from 'drizzle-orm'
 import { db, pool } from '@/lib/db'
 import { clockTime } from '@/lib/hours'
@@ -25,6 +26,7 @@ export async function getLeads(): Promise<Lead[]> {
   const { id } = await requireWorkspace()
   const rows = await db.select().from(leads).where(eq(leads.workspaceId, id)).orderBy(desc(leads.updatedAt), desc(leads.id))
   const proven = new Set((await pool.query<{ lead_id: number }>(`select distinct lead_id from consent_records where workspace_id = $1 and status = 'granted'`, [id])).rows.map((r) => r.lead_id))
+  const listed = await suppressedNumbers(pool, id)
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -36,6 +38,7 @@ export async function getLeads(): Promise<Lead[]> {
     interest: r.interest || '—',
     consent: r.consent as Lead['consent'],
     proof: proven.has(r.id),
+    suppressed: listed.has(phoneKey(r.phone)),
     lastActivity: r.lastActivity || `Added · ${formatIST(r.createdAt)}`,
   }))
 }

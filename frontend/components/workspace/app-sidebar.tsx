@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Fragment } from 'react'
 import { switchOrganization } from '@/app/actions/team'
 import { usePathname } from 'next/navigation'
-import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, History, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Smartphone, Users, UsersRound, Wallet, Workflow } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, History, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Smartphone, Users, UsersRound, Wallet, Workflow, PhoneOff } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -22,6 +22,7 @@ const groups = [
       { href: '/app/numbers', label: 'Phone numbers', icon: Smartphone },
       { href: '/app/appointments', label: 'Appointments', icon: CalendarCheck },
       { href: '/app/leads', label: 'Leads', icon: Users },
+      { href: '/app/do-not-call', label: 'Do Not Call', icon: PhoneOff },
       { href: '/app/campaigns', label: 'Campaigns', icon: Megaphone },
       { href: '/app/workflows', label: 'Workflows', icon: Workflow },
     ],

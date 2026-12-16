@@ -1,4 +1,5 @@
 import 'server-only'
+import { BLOCKED, isSuppressed } from '@/lib/suppression'
 import { and, eq, gte, ne } from 'drizzle-orm'
 import { statusFor } from '@/lib/call-state'
 import { createCall } from '@/lib/calls'
@@ -80,6 +81,7 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   if (leadId !== undefined) {
     ;[lead] = await db.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.workspaceId, workspaceId)))
     if (!lead) return refused(404, 'Lead not found')
+    if (await isSuppressed(pool, workspaceId, lead.phone)) return refused(403, BLOCKED)
     if (lead.consent !== 'Verified' || lead.stage === 'Do Not Contact') return refused(403, 'This lead cannot be called')
   }
 

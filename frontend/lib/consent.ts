@@ -3,6 +3,7 @@
 import type { Pool } from 'pg'
 import { evidenceFrom, type Evidence, type Method, type Status } from './consent-rules.ts'
 import { can } from './permissions.ts'
+import { BLOCKED, isSuppressed, suppress } from './suppression.ts'
 
 /** userId is null when a website sent the lead by itself. */
 export type Actor = { workspaceId: number; userId: string | null; role: string }
@@ -34,15 +35,20 @@ export async function addLeads(pool: Pool, actor: Actor, rows: NewLead[], source
     await client.query('begin')
     const added: number[] = []
     for (const { row, evidence } of ready) {
+      // A number on the Do Not Call list comes back as "Do Not Contact", whatever the form, file or website says.
+      const listed = await isSuppressed(client, actor.workspaceId, row.phone)
+      const stage = listed ? 'Do Not Contact' : (row.stage ?? 'New')
       const { rows: inserted } = await client.query<{ id: number; phone: string }>(
         `insert into leads (workspace_id, name, phone, source, stage, owner, budget, interest, consent)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing returning id, phone`,
-        [actor.workspaceId, row.name, row.phone, row.source, row.stage ?? 'New', row.owner ?? 'Unassigned', row.budget ?? null, row.interest ?? null, row.status],
+        [actor.workspaceId, row.name, row.phone, row.source, stage, row.owner ?? 'Unassigned', row.budget ?? null, row.interest ?? null, row.status],
       )
       const lead = inserted[0]
       if (!lead) continue
       added.push(lead.id)
       if (evidence && row.status !== 'Missing') await insertRecord(client, actor, lead, statusOf(row.status), evidence, source)
+      if (row.status === 'Revoked') await suppress(client, actor, lead.phone, 'consent_withdrawn')
+      else if (stage === 'Do Not Contact') await suppress(client, actor, lead.phone, 'lead_stage')
     }
     await client.query('commit')
     return added
@@ -87,7 +93,9 @@ export async function setConsent(
       ? 'Lead not found.'
       : status === 'granted' && lead.consent === 'Revoked' && !can(actor.role, 'consent.restore')
         ? 'This person withdrew consent. Only an owner or admin can record it again.'
-        : null
+        : status === 'granted' && (await isSuppressed(client, actor.workspaceId, lead.phone))
+          ? `${BLOCKED} Take it off the list before recording consent.`
+          : null
     if (refusal) {
       await client.query('rollback')
       return { ok: false, error: refusal }
@@ -98,6 +106,10 @@ export async function setConsent(
       status === 'granted' ? 'Verified' : 'Revoked',
       status === 'granted' ? 'Consent recorded' : 'Consent withdrawn',
     ])
+    if (status === 'withdrawn') {
+      await suppress(client, actor, lead.phone, 'consent_withdrawn')
+      await client.query(`update leads set stage = 'Do Not Contact' where id = $1`, [leadId])
+    }
     await client.query('commit')
     return { ok: true }
   } catch (error) {

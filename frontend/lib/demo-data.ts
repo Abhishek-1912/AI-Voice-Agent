@@ -132,6 +132,8 @@ export type Lead = {
   consent: 'Verified' | 'Missing' | 'Revoked'
   /** Whether a consent record exists. Leads verified before records were kept have none. */
   proof?: boolean
+  /** The number is on the Do Not Call list. */
+  suppressed?: boolean
 }
 
 

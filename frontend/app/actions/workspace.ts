@@ -6,12 +6,13 @@ import { record } from '@/lib/activity'
 import { addLeads, type NewLead } from '@/lib/consent'
 import { evidenceFrom } from '@/lib/consent-rules'
 import { db, pool } from '@/lib/db'
-import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
+import { appointments, calls, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
 import { indianMobile, readLeads } from '@/lib/leads-import'
 import { log } from '@/lib/log'
 import { can } from '@/lib/permissions'
+import { setStage } from '@/lib/suppression'
 import { rotateWebhookKey } from '@/lib/webhook'
 import { SWITCHED, workspaceFor } from '@/lib/workspace'
 
@@ -208,10 +209,8 @@ export async function updateLeadStage(form: FormData): Promise<FormState> {
   const stage = String(form.get('stage')) as LeadStage
   if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid lead')
   const next = oneOf(stage, leadStages, 'stage')
-  await db
-    .update(leads)
-    .set({ stage: next, lastActivity: `Stage → ${next}`, updatedAt: sql`now()` })
-    .where(and(eq(leads.id, id), eq(leads.workspaceId, workspace.id)))
+  const result = await setStage(pool, { workspaceId: workspace.id, userId: workspace.userId, role: workspace.role }, id, next)
+  if (!result.ok) return result
   revalidatePath('/app/leads')
   return { ok: true }
 }
