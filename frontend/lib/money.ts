@@ -46,3 +46,10 @@ export function parsePrice(typed: string): { ok: true; paise: number | null } | 
   const paise = Number(found[1]) * 100 + Number((found[2] ?? '').padEnd(2, '0'))
   return paise <= 1000 * 100 ? { ok: true, paise } : { ok: false }
 }
+
+/** A balance below this many paise is low: it pays for fewer than 10 minutes (LOW_BALANCE_MINUTES). 0 means never. */
+export function lowBalanceBelow(perMinute: number, env: Record<string, string | undefined>) {
+  const set = Number(env.LOW_BALANCE_MINUTES || NaN)
+  const minutes = Number.isInteger(set) && set >= 0 ? set : 10
+  return Math.max(perMinute, 0) * minutes
+}
