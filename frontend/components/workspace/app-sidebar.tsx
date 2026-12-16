@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Fragment } from 'react'
 import { switchOrganization } from '@/app/actions/team'
 import { usePathname } from 'next/navigation'
-import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, History, ListTodo, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Smartphone, Users, UsersRound, Wallet, Workflow, PhoneOff } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Building2, CalendarCheck, History, ListTodo, LayoutDashboard, Megaphone, PhoneCall, Plug, Settings, Smartphone, Store, Users, UsersRound, Wallet, Workflow, PhoneOff } from 'lucide-react'
 import { Logo } from '@/components/logo'
 import { authClient } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -39,6 +39,7 @@ const groups = [
   {
     label: 'Business',
     items: [
+      { href: '/app/businesses', label: 'All businesses', icon: Store },
       { href: '/app/business', label: 'Business info', icon: Building2 },
       { href: '/app/team', label: 'Team', icon: UsersRound },
       { href: '/app/activity', label: 'Activity', icon: History },
