@@ -7,7 +7,7 @@ import { activeStates, statusFor, type CallState } from '@/lib/call-state'
 import { kickJobs } from '@/lib/jobs'
 import { decide, limitsFrom, type Limits } from '@/lib/limits'
 import { log } from '@/lib/log'
-import { affordableSeconds, callCost, pricePerMinute } from '@/lib/money'
+import { affordableSeconds, callCost, lowBalanceBelow, pricePerMinute } from '@/lib/money'
 
 /** Set when the voice service never reported back. A later report from it still wins. */
 const NO_REPORT = 'no report'
@@ -209,6 +209,16 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         .insert(walletEntries)
         .values({ workspaceId: event.workspaceId, amountPaise: -cost, kind: 'call', ref: event.sessionId })
         .onConflictDoUpdate({ target: [walletEntries.kind, walletEntries.ref], set: { amountPaise: sql`least(${walletEntries.amountPaise}, excluded.amount_paise)` } })
+    // Each time the balance falls low, the owners are told once. A healthy balance (a top-up) lets it tell again.
+    const price = pricePerMinute(business?.price ?? null, process.env)
+    if (saved.length && connected && price > 0 && !business?.deleting) {
+      const low = lowBalanceBelow(price, process.env)
+      const { rows } = await tx.execute<{ balance: string }>(sql`select coalesce(sum(amount_paise), 0) as balance from wallet_entries where workspace_id = ${event.workspaceId}`)
+      if (Number(rows[0].balance) < low) {
+        const first = await tx.update(workspaces).set({ lowBalanceMailed: true }).where(and(eq(workspaces.id, event.workspaceId), eq(workspaces.lowBalanceMailed, false))).returning({ id: workspaces.id })
+        if (first.length) await tx.insert(jobs).values({ kind: 'low_balance_mail', workspaceId: event.workspaceId, callId: event.callId }).onConflictDoNothing()
+      } else await tx.update(workspaces).set({ lowBalanceMailed: false }).where(and(eq(workspaces.id, event.workspaceId), eq(workspaces.lowBalanceMailed, true)))
+    }
     // Queued here so that a saved call can never be left without it.
     if (saved.length && worthSummarising)
       await tx
