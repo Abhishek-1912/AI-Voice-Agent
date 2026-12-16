@@ -67,6 +67,9 @@ describe('seeing all businesses together', { timeout: 120_000 }, () => {
     await t.savedCall(client)
     await t.savedCall(client, { started: new Date(Date.now() - 40 * 86_400_000) })
     await t.savedCall(other)
+    // A test call is a simulation and is not counted.
+    const tried = await t.savedCall(client)
+    await t.db.query('update calls set is_test = true where id = $1', [tried.id])
 
     const rows = await businesses.overview(pool, who.userId)
     assert.deepEqual(rows.map((r) => r.id).sort((x, y) => x - y), [who.id, client.id])

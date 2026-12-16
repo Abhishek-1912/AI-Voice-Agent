@@ -58,7 +58,7 @@ export type BusinessNumbers = {
 export async function overview(pool: Pool, userId: string): Promise<BusinessNumbers[]> {
   const { rows } = await pool.query(
     `select w.id, w.name, m.role, w.blocked_at is not null as paused,
-       (select count(*)::int from calls c where c.workspace_id = w.id and c.started_at >= now() - interval '30 days') as calls,
+       (select count(*)::int from calls c where c.workspace_id = w.id and not c.is_test and c.started_at >= now() - interval '30 days') as calls,
        (select count(*)::int from leads l where l.workspace_id = w.id) as leads,
        (select count(*)::int from appointments a where a.workspace_id = w.id and a.status = 'Confirmed' and a.starts_at >= now()) as appointments,
        (select coalesce(sum(e.amount_paise), 0) from wallet_entries e where e.workspace_id = w.id) as "balancePaise"
