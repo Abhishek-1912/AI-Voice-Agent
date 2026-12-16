@@ -8,6 +8,8 @@ import { db } from '@/lib/db'
 
 const thisMonth = (column: string) =>
   sql.raw(`to_char(${column} at time zone 'Asia/Kolkata', 'YYYY-MM') = to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM')`)
+/** Payments made with the gateway's test keys are not money. */
+const realMoney = sql`provider <> 'razorpay_test'`
 const paidThisMonth = sql`to_char(paid_on, 'YYYY-MM') = to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM')`
 
 export async function overview() {
@@ -34,8 +36,8 @@ export async function overview() {
       (select count(*) from calls where state = 'FAILED' and ${thisMonth('started_at')})::int as failed,
       (select count(*) from usage_events where ${thisMonth('started_at')})::int as calls,
       (select coalesce(sum(seconds), 0) from usage_events where ${thisMonth('started_at')})::int as seconds,
-      (select coalesce(sum(amount_paise), 0) from payments where voided_at is null and ${paidThisMonth}) as "monthPaise",
-      (select coalesce(sum(amount_paise), 0) from payments where voided_at is null) as "totalPaise" `)
+      (select coalesce(sum(amount_paise), 0) from payments where voided_at is null and ${realMoney} and ${paidThisMonth}) as "monthPaise",
+      (select coalesce(sum(amount_paise), 0) from payments where voided_at is null and ${realMoney}) as "totalPaise" `)
   return { ...totals, monthPaise: Number(totals.monthPaise), totalPaise: Number(totals.totalPaise) }
 }
 
@@ -43,7 +45,7 @@ export async function overview() {
 export async function revenueByMonth() {
   const { rows } = await db.execute<{ month: string; payments: number; paise: string }>(sql`
     select to_char(paid_on, 'YYYY-MM') as month, count(*)::int as payments, sum(amount_paise) as paise
-    from payments where voided_at is null group by 1 order by 1 desc limit 12`)
+    from payments where voided_at is null and ${realMoney} group by 1 order by 1 desc limit 12`)
   return rows.map((r) => ({ ...r, paise: Number(r.paise) }))
 }
 
@@ -96,7 +98,7 @@ async function businessRows(where: ReturnType<typeof sql>, page = 1): Promise<Bu
       (select count(*) from appointments where workspace_id = w.id)::int as appointments,
       (select count(*) from usage_events where workspace_id = w.id and ${thisMonth('started_at')})::int as calls,
       (select coalesce(sum(seconds), 0) from usage_events where workspace_id = w.id and ${thisMonth('started_at')})::int as seconds,
-      (select coalesce(sum(amount_paise), 0) from payments where workspace_id = w.id and voided_at is null) as paise,
+      (select coalesce(sum(amount_paise), 0) from payments where workspace_id = w.id and voided_at is null and ${realMoney}) as paise,
       (select coalesce(sum(amount_paise), 0) from wallet_entries where workspace_id = w.id) as balance,
       w.price_paise_per_minute as price
     from workspaces w
@@ -148,9 +150,10 @@ export async function paymentList(workspaceId?: number) {
     method: string
     reference: string
     cancelled: boolean
+    test: boolean
   }>(sql`
     select p.id, p.workspace_id as "workspaceId", w.name as business, p.amount_paise as paise,
-      to_char(p.paid_on, 'DD Mon YYYY') as "paidOn", p.method, p.reference, p.voided_at is not null as cancelled
+      to_char(p.paid_on, 'DD Mon YYYY') as "paidOn", p.method, p.reference, p.voided_at is not null as cancelled, p.provider = 'razorpay_test' as test
     from payments p left join workspaces w on w.id = p.workspace_id
     ${workspaceId === undefined ? sql`` : sql`where p.workspace_id = ${workspaceId}`}
     order by p.paid_on desc, p.id desc limit 200`)

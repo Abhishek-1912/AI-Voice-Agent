@@ -36,6 +36,7 @@ export function Payments({ rows }: { rows: Awaited<ReturnType<typeof paymentList
             <span className="min-w-0 flex-1">
               {p.business ?? `Deleted business ${p.workspaceId}`}
               <span className="ml-2 text-muted-foreground">
+                {p.test && 'TEST MODE · '}
                 {p.method.toUpperCase()}
                 {p.reference && ` · ${p.reference}`}
               </span>
