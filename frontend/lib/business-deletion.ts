@@ -34,7 +34,7 @@ export async function requestDeletion(actor: { id: number; userId: string }, typ
     // A new webhook key: the old link stays dead even if the business is kept.
     await tx
       .update(workspaces)
-      .set({ deletionRequestedAt: new Date(), webhookKey: randomUUID().replaceAll('-', ''), webhookKeyPrevious: null, webhookPreviousExpiresAt: null })
+      .set({ deletionRequestedAt: new Date(), webhookKey: randomUUID().replaceAll('-', ''), webhookKeyPrevious: null, webhookPreviousExpiresAt: null, calendarKey: null })
       .where(eq(workspaces.id, actor.id))
     await tx.insert(businessDeletions).values({ workspaceId: actor.id, requestedBy: actor.userId, requestedAt: new Date(), purgeAfter })
     await tx.delete(invitations).where(eq(invitations.workspaceId, actor.id))

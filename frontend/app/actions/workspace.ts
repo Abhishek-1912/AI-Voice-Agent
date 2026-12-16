@@ -318,3 +318,17 @@ export async function testOutgoingHook(_prev: FormState, form: FormData): Promis
   )
   return { ok: true, message: 'Test sent. Reload this page in a few seconds to see the result.' }
 }
+
+export async function changeCalendarLink(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'business.edit')) return forbidden
+  const on = form.get('turn') === 'on'
+  await db
+    .update(workspaces)
+    .set({ calendarKey: on ? randomBytes(16).toString('hex') : null })
+    .where(eq(workspaces.id, workspace.id))
+  await record(workspace.id, workspace.userId, on ? 'Made a new calendar link' : 'Turned off the calendar link')
+  revalidatePath('/app/appointments')
+  return { ok: true }
+}

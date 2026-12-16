@@ -14,6 +14,7 @@ export const workspaces = pgTable('workspaces', {
   webhookKeyPrevious: text('webhook_key_previous'),
   webhookPreviousExpiresAt: timestamp('webhook_previous_expires_at', { withTimezone: true }),
   webhookRotatedAt: timestamp('webhook_rotated_at', { withTimezone: true }),
+  calendarKey: text('calendar_key').unique(),
   name: text('name').notNull(),
   address: text('address').notNull().default(''),
   fees: text('fees').notNull().default(''),

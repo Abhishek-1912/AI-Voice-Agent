@@ -11,6 +11,7 @@ const working = [
   { icon: MessageSquare, title: 'WhatsApp messages', body: 'Open WhatsApp with the message written. Your team presses send.', href: '/app/leads', action: 'Open leads' },
   { icon: Phone, title: 'Phone from your device', body: 'Call a lead yourself with one tap. The AI does not make phone calls yet.', href: '/app/leads', action: 'Open leads' },
   { icon: CalendarDays, title: 'Add to Google Calendar', body: 'Save an appointment to your calendar with one click.', href: '/app/appointments', action: 'Open appointments' },
+  { icon: CalendarDays, title: 'Calendar link', body: 'Appointments appear in your calendar app by themselves.', href: '/app/appointments', action: 'Get your link' },
   { icon: Webhook, title: 'Website forms', body: 'Your website sends new enquiries straight into Leads.', href: '/app/leads', action: 'Get your link' },
   { icon: Zap, title: 'Pabbly and Zapier', body: 'Connect other tools to the same private link.', href: '/app/leads', action: 'Get your link' },
   { icon: Mail, title: 'Email', body: 'A team member gets an email when a caller asks for a person.', href: '/app/agents', action: 'Set up handoff' },
@@ -18,7 +19,6 @@ const working = [
 
 const planned = [
   { icon: Phone, title: 'AI phone calls', body: 'The AI employee answers and makes real phone calls.' },
-  { icon: CalendarDays, title: 'Calendar sync', body: 'Appointments appear in your calendar by themselves.' },
   { icon: Table2, title: 'Google Sheets', body: 'A direct link, without Zapier or Make in between.' },
   { icon: Users, title: 'CRM', body: 'A direct link, without Zapier or Make in between.' },
   { icon: MessageSquare, title: 'Automatic WhatsApp', body: 'Send a message by itself after a call, through WhatsApp Business.' },

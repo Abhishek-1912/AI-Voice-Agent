@@ -4,6 +4,8 @@ import { setAppointmentStatus } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { AppointmentForm } from '@/components/workspace/appointment-form'
+import { CalendarLink } from '@/components/workspace/calendar-link'
+import { can } from '@/lib/permissions'
 import { OrgField } from '@/components/workspace/org-field'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
 import { AddToCalendar, ContactButtons } from '@/components/workspace/contact-buttons'
@@ -91,6 +93,7 @@ export default async function AppointmentsPage() {
           ))}
         </ul>
       </Panel>
+      {can(workspace.role, 'business.edit') && <CalendarLink id={workspace.id} calendarKey={hours.calendarKey} />}
     </>
   )
 }
