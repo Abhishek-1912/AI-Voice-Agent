@@ -14,9 +14,9 @@ const plans = [
   {
     name: 'Early access',
     price: 'Free',
-    cadence: 'while we build',
+    cadence: 'to start',
     usage: `Up to ${dailyMinutes} min a day`,
-    credits: 'Browser calls',
+    credits: `${rupees(WELCOME_PAISE)} credit, then ${minutePrice} a minute`,
     features: ['AI callers in 3 languages', 'Calls in the browser', 'Recording, transcript and summary', 'Ready templates'],
     cta: 'Start free',
     href: '/signup',

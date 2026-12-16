@@ -6,12 +6,15 @@ import { test } from 'node:test'
 // These choose or join a business, so they cannot be tied to the one on the page.
 const exempt = ['switchOrganization', 'joinTeam', 'keepBusiness', 'removeAccount']
 
-for (const file of ['workspace', 'team', 'account']) {
+// admin.ts is the product owner's and demo.ts is the public form: neither belongs to a business on the page.
+const files = readdirSync(new URL('../../app/actions/', import.meta.url)).map((f) => f.replace('.ts', '')).filter((f) => !['admin', 'demo'].includes(f))
+
+for (const file of files) {
   const source = readFileSync(new URL(`../../app/actions/${file}.ts`, import.meta.url), 'utf8')
   for (const part of source.split(/^export async function /m).slice(1)) {
     const name = part.match(/^\w+/)[0]
     if (exempt.includes(name)) continue
-    test(`${file}.${name} checks the page's business`, () => assert.match(part, /workspaceFor\(|\bact\(form,/))
+    test(`${file}.${name} checks the page's business`, () => assert.match(part, /workspaceFor\(|actorFor\(form\)|\b(act|answer)\(\s*form,/))
   }
 }
 

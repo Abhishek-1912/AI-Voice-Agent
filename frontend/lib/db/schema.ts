@@ -22,6 +22,11 @@ export const workspaces = pgTable('workspaces', {
   opens: integer('opens').notNull().default(540),
   closes: integer('closes').notNull().default(1260),
   closedDays: integer('closed_days').notNull().default(0),
+  // Calling rules for outbound calls (lib/calling-rules.ts).
+  callFromMin: integer('call_from_min').notNull().default(600),
+  callToMin: integer('call_to_min').notNull().default(1140),
+  callsPerDay: integer('calls_per_day').notNull().default(1),
+  callsPerWeek: integer('calls_per_week').notNull().default(3),
   emailAlerts: boolean('email_alerts').notNull().default(true),
   lowBalanceMailed: boolean('low_balance_mailed').notNull().default(false),
   reminderHours: integer('reminder_hours'),

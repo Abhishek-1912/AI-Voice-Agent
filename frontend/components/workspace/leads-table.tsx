@@ -154,7 +154,7 @@ export function LeadsTable({ org, business, leads, canImport, canDelete }: { org
                         message={`Hello ${l.name}, this is ${business}. Thank you for your interest. How can we help you?`}
                       />
                     ) : (
-                      <span className="text-xs text-muted-foreground">No consent</span>
+                      <span className="text-xs text-muted-foreground">{l.suppressed ? "Do Not Call" : "No consent"}</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -167,7 +167,10 @@ export function LeadsTable({ org, business, leads, canImport, canDelete }: { org
                     {l.source}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone={statusTone(l.consent)}>{l.consent}</Badge>
+                    <Link href={`/app/leads/${l.id}/consent`} aria-label={`Consent record for ${l.name}`} className="inline-flex flex-col items-start gap-1 hover:underline">
+                      <Badge tone={statusTone(l.consent)}>{l.consent}</Badge>
+                      {l.consent === 'Verified' && !l.proof && <span className="text-xs text-muted-foreground">No proof recorded</span>}
+                    </Link>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                     {l.lastActivity}

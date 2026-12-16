@@ -11,6 +11,8 @@ export const permissions = [
   'leads.import',
   'data.delete',
   'data.export',
+  'consent.restore',
+  'suppression.remove',
   'activity.view',
   'webhook.view',
   'webhook.rotate',

@@ -8,6 +8,7 @@ import { channelAgent } from '@/lib/agents/channels'
 import { db, pool } from '@/lib/db'
 import { leads } from '@/lib/db/schema'
 import { getAiCallers } from '@/lib/db/queries'
+import { BLOCKED, isSuppressed } from '@/lib/suppression'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { SameBusiness } from '@/components/workspace/same-business'
@@ -29,8 +30,9 @@ export default async function CallLeadPage({
   const wanted = Number((await searchParams).caller)
   const first = await channelAgent(pool, workspace.id, 'browser')
   const caller = callers.find((c) => c.id === wanted) ?? callers.find((c) => c.id === first) ?? callers[0]
-  const blocked =
-    lead.stage === 'Do Not Contact'
+  const blocked = (await isSuppressed(pool, workspace.id, lead.phone))
+    ? BLOCKED
+    : lead.stage === 'Do Not Contact'
       ? 'This person asked not to be contacted.'
       : lead.consent !== 'Verified'
         ? 'This lead has no verified consent, so it cannot be called.'
