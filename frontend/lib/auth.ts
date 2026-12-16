@@ -1,5 +1,7 @@
 import 'server-only'
 import { betterAuth } from 'better-auth'
+import { createAuthMiddleware } from 'better-auth/api'
+import { twoFactor } from 'better-auth/plugins'
 import { pool } from '@/lib/db'
 import { sendMail } from '@/lib/mailer'
 import { authOptions } from './auth-options'
@@ -9,6 +11,15 @@ const HOUR = 3600
 export const auth = betterAuth({
   ...authOptions,
   database: pool,
+  plugins: [twoFactor({ issuer: 'UpliftCalls' })],
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      // Turning two-step login on: sessions opened with the password alone are signed out.
+      const { session, newSession } = ctx.context
+      if (ctx.path === '/two-factor/verify-totp' && session && !session.user.twoFactorEnabled && newSession)
+        await pool.query('delete from session where "userId" = $1 and token <> $2', [session.user.id, newSession.session.token])
+    }),
+  },
   emailAndPassword: {
     ...authOptions.emailAndPassword,
     requireEmailVerification: true,

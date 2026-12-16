@@ -49,6 +49,7 @@ export type BusinessRow = {
   email: string | null
   joined: string
   blocked: boolean
+  blockedReason: string
   deleting: boolean
   members: number
   agents: number
@@ -69,6 +70,7 @@ async function businessRows(only?: number): Promise<BusinessRow[]> {
         where m.workspace_id = w.id and m.role = 'owner' order by m.created_at limit 1) as email,
       to_char(w.created_at at time zone 'Asia/Kolkata', 'DD Mon YYYY') as joined,
       w.blocked_at is not null as blocked,
+      w.blocked_reason as "blockedReason",
       w.deletion_requested_at is not null as deleting,
       (select count(*) from memberships where workspace_id = w.id)::int as members,
       (select count(*) from ai_callers where workspace_id = w.id)::int as agents,

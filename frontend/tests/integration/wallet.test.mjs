@@ -15,7 +15,7 @@ before(
     owner = await t.person('boss')
     await t.db.query(`update "user" set email = 'moving-' || email where id = $1`, [owner.userId])
     await t.db.query(
-      `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text))).* from "user" u where id = $1`,
+      `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text, 'twoFactorEnabled', true))).* from "user" u where id = $1`,
       [owner.userId, owner.email],
     )
     for (const table of ['account', 'session']) await t.db.query(`update "${table}" set "userId" = 'product-owner' where "userId" = $1`, [owner.userId])
@@ -65,20 +65,20 @@ describe('rupee wallet', { timeout: 300_000 }, () => {
     await t.submit(form, owner, values)
     assert.equal(await balance(a), 60000)
     const cancel = await formWith('/admin/payments', owner, 'Cancel payment')
-    await t.submit(cancel, owner)
+    await t.submit(cancel, owner, { reason: 'x' })
     assert.equal(await balance(a), 10000)
-    await t.submit(cancel, owner)
+    await t.submit(cancel, owner, { reason: 'x' })
     assert.equal(await balance(a), 10000)
     assert.deepEqual((await entries(a)).map((r) => r.kind), ['welcome', 'payment', 'payment_cancelled'])
   })
 
   test('the owner can give free credit with a note; nobody else can', async () => {
     const form = await formWith(`/admin/businesses/${a.id}`, owner, 'Give free credit')
-    await t.submit(form, a, { business: String(a.id), amount: '50', note: 'sorry' })
+    await t.submit(form, a, { business: String(a.id), amount: '50', reason: 'sorry' })
     assert.equal(await balance(a), 10000)
-    await t.submit(form, owner, { business: String(a.id), amount: '-5', note: '' })
+    await t.submit(form, owner, { business: String(a.id), amount: '-5', reason: '' })
     assert.equal(await balance(a), 10000)
-    await t.submit(form, owner, { business: String(a.id), amount: '50', note: 'sorry' })
+    await t.submit(form, owner, { business: String(a.id), amount: '50', reason: 'sorry' })
     assert.equal(await balance(a), 15000)
     assert.equal((await entries(a)).at(-1).note, 'sorry')
   })
@@ -147,13 +147,13 @@ describe('rupee wallet', { timeout: 300_000 }, () => {
 
   test('the owner can set a business’s own price, and only the owner', async () => {
     const form = await formWith(`/admin/businesses/${a.id}`, owner, 'name="price"')
-    await t.submit(form, a, { business: String(a.id), price: '3' })
+    await t.submit(form, a, { business: String(a.id), price: '3', reason: 'x' })
     assert.equal((await t.one('select price_paise_per_minute as p from workspaces where id = $1', [a.id])).p, null)
-    await t.submit(form, owner, { business: String(a.id), price: '3.50' })
+    await t.submit(form, owner, { business: String(a.id), price: '3.50', reason: 'x' })
     assert.equal((await t.one('select price_paise_per_minute as p from workspaces where id = $1', [a.id])).p, 350)
-    await t.submit(form, owner, { business: String(a.id), price: 'cheap' })
+    await t.submit(form, owner, { business: String(a.id), price: 'cheap', reason: 'x' })
     assert.equal((await t.one('select price_paise_per_minute as p from workspaces where id = $1', [a.id])).p, 350)
-    await t.submit(form, owner, { business: String(a.id), price: '' })
+    await t.submit(form, owner, { business: String(a.id), price: '', reason: 'x' })
     assert.equal((await t.one('select price_paise_per_minute as p from workspaces where id = $1', [a.id])).p, null)
   })
 

@@ -26,7 +26,7 @@ async function sendReminders() {
   const { rows } = await pool.query<{ id: number; workspaceId: number; name: string; startsAt: Date; business: string }>(`
     update appointments a set reminded_at = now(), reminder_tries = reminder_tries + 1
     from workspaces w
-    where w.id = a.workspace_id and w.reminder_hours is not null and w.deletion_requested_at is null
+    where w.id = a.workspace_id and w.reminder_hours is not null and w.deletion_requested_at is null and w.blocked_at is null
       and a.reminded_at is null and a.status <> 'Cancelled' and a.reminder_tries < ${MAX_TRIES}
       and a.starts_at > now() and a.starts_at <= now() + make_interval(hours => w.reminder_hours)
       and a.created_at <= a.starts_at - make_interval(hours => w.reminder_hours)
@@ -41,7 +41,7 @@ async function sendReminders() {
 async function sendSummaries() {
   const { rows } = await pool.query<{ id: number; name: string }>(
     `update workspaces set summary_sent_on = (now() at time zone '${zone}')::date
-     where morning_summary and deletion_requested_at is null
+     where morning_summary and deletion_requested_at is null and blocked_at is null
        and (summary_sent_on is null or summary_sent_on < (now() at time zone '${zone}')::date)
        and extract(hour from now() at time zone '${zone}') >= $1
      returning id, name`,

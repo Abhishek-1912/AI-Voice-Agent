@@ -10,6 +10,7 @@ const links = [
   ['/admin/payments', 'Payments'],
   ['/admin/numbers', 'Phone numbers'],
   ['/admin/demos', 'Demo requests'],
+  ['/admin/audit', 'Audit log'],
 ] as const
 
 export function AdminNav() {

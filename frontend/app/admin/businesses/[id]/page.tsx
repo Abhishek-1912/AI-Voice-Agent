@@ -45,20 +45,23 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           <ActionForm action={setPlan} className="flex flex-wrap items-end gap-3 p-5">
             <input type="hidden" name="business" value={business.id} />
             <SelectField key={business.plan} label="Plan" name="plan" options={Object.keys(PLANS)} defaultValue={business.plan} className="w-48" />
+            <Field label="Why" name="reason" required maxLength={200} className="w-56" />
             <Button type="submit" size="lg">Save plan</Button>
           </ActionForm>
         </Panel>
         <Panel title="Calls">
+          {business.blocked && business.blockedReason && <p className="px-5 pt-4 text-sm">Suspended because: {business.blockedReason}</p>}
           <ActionForm action={setBlocked} className="flex flex-col items-start gap-3 p-5">
             <input type="hidden" name="business" value={business.id} />
             <input type="hidden" name="blocked" value={business.blocked ? 'no' : 'yes'} />
             <p className="text-sm text-muted-foreground">
               {business.blocked
-                ? 'This business cannot start new calls. Its people can still sign in and see their data.'
-                : 'Blocking stops new calls. Its people can still sign in and see their data.'}
+                ? 'This business cannot make calls, run text tests, send messages to other systems or invite people.'
+                : 'Suspending stops calls, text tests, emails and invitations. Its people can still sign in and export their data.'}
             </p>
+            <Field label="Why" name="reason" required maxLength={200} className="w-72" />
             <Button type="submit" size="lg" variant={business.blocked ? 'default' : 'destructive'}>
-              {business.blocked ? 'Unblock this business' : 'Block this business'}
+              {business.blocked ? 'Reactivate this business' : 'Suspend this business'}
             </Button>
           </ActionForm>
         </Panel>
@@ -68,7 +71,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           <ActionForm action={giveCredit} clearWhenSaved className="flex flex-wrap items-end gap-3 p-5">
             <input type="hidden" name="business" value={business.id} />
             <Field label="Amount in rupees" name="amount" inputMode="decimal" required placeholder="50" className="w-40" />
-            <Field label="Note (optional)" name="note" maxLength={80} className="w-56" />
+            <Field label="Why" name="reason" required maxLength={200} className="w-56" />
             <Button type="submit" size="lg">Give free credit</Button>
           </ActionForm>
         </Panel>
@@ -83,6 +86,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
               defaultValue={business.price === null ? '' : String(business.price / 100)}
               className="w-56"
             />
+            <Field label="Why" name="reason" required maxLength={200} className="w-56" />
             <Button type="submit" size="lg">Save price</Button>
           </ActionForm>
         </Panel>

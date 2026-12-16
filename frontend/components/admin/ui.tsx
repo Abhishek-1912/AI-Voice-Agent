@@ -21,7 +21,7 @@ export function Numbers({ items }: { items: [string, string | number][] }) {
 
 export function BusinessStatus({ blocked, deleting }: { blocked: boolean; deleting: boolean }) {
   if (deleting) return <Badge tone="signal">Being deleted</Badge>
-  return blocked ? <Badge tone="danger">Blocked</Badge> : <Badge tone="primary">Active</Badge>
+  return blocked ? <Badge tone="danger">Suspended</Badge> : <Badge tone="primary">Active</Badge>
 }
 
 export function Payments({ rows }: { rows: Awaited<ReturnType<typeof paymentList>> }) {
@@ -43,8 +43,9 @@ export function Payments({ rows }: { rows: Awaited<ReturnType<typeof paymentList
             {p.cancelled ? (
               <Badge>Cancelled</Badge>
             ) : (
-              <ActionForm action={cancelPayment}>
+              <ActionForm action={cancelPayment} className="flex items-center gap-2">
                 <input type="hidden" name="payment" value={p.id} />
+                <input name="reason" required maxLength={200} placeholder="Why" aria-label="Why" className="h-8 w-32 rounded-lg border border-input bg-card px-2" />
                 <Button type="submit" variant="ghost" size="sm">
                   Cancel payment
                 </Button>

@@ -24,6 +24,12 @@ async function settings({ workspaceId, role, agentId, use }: Who) {
 }
 
 /** Counts one test message against the business's day (India time). False when the day's are used up. */
+const paused = () => refused(403, 'Testing is paused for your business. Please contact support.')
+async function suspended(workspaceId: number) {
+  const { rows } = await pool.query('select 1 from workspaces where id = $1 and blocked_at is not null', [workspaceId])
+  return rows.length > 0
+}
+
 async function spend(workspaceId: number) {
   const limit = Number(process.env.ORG_DAILY_TEST_MESSAGES || 200)
   if (!(limit > 0)) return false
@@ -41,6 +47,7 @@ export async function testTurn(who: Who, messages: Line[], state: object): Promi
   const chosen = await settings(who)
   if (!chosen.ok) return refused(chosen.status, chosen.error)
   // The opening is our own words, so it costs nothing and is not counted.
+  if (await suspended(who.workspaceId)) return paused()
   if (messages.length && !(await spend(who.workspaceId))) return usedUp()
   const { facts, booked } = await factsOf(who.workspaceId)
   const response = await voice('/live/chat', {
@@ -67,6 +74,7 @@ export async function testAnswers(who: Who, messages: Line[]): Promise<{ ok: tru
   const chosen = await settings(who)
   if (!chosen.ok) return refused(chosen.status, chosen.error)
   if (!messages.some((m) => m.role === 'user')) return { ok: true, fields: [] }
+  if (await suspended(who.workspaceId)) return paused()
   if (!(await spend(who.workspaceId))) return usedUp()
   const transcript = messages.map((m) => ({ speaker: m.role === 'user' ? 'Caller' : 'AI', text: m.content, t: '' }))
   const response = await voice('/live/summary', { method: 'POST', body: { transcript, collect: collectOf(chosen.config), testOf: who.workspaceId } }).catch(
