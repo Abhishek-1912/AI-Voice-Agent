@@ -1,5 +1,6 @@
 import 'server-only'
 import { betterAuth } from 'better-auth'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { pool } from '@/lib/db'
 import { sendMail } from '@/lib/mailer'
 import { authOptions } from './auth-options'
@@ -9,6 +10,17 @@ const HOUR = 3600
 export const auth = betterAuth({
   ...authOptions,
   database: pool,
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      // Whoever else knows the old password is signed out, whatever the request asks for.
+      if (ctx.path === '/change-password') return { context: { body: { ...ctx.body, revokeOtherSessions: true } } }
+      if (ctx.path === '/update-user' && ctx.body?.name !== undefined) {
+        const name = typeof ctx.body.name === 'string' ? ctx.body.name.trim() : ''
+        if (!name || name.length > 100) throw new APIError('BAD_REQUEST', { message: 'Write your name, in 100 letters or fewer.' })
+        return { context: { body: { ...ctx.body, name } } }
+      }
+    }),
+  },
   emailAndPassword: {
     ...authOptions.emailAndPassword,
     requireEmailVerification: true,
