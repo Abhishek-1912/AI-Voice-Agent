@@ -48,7 +48,7 @@ const plans = [
 
 const terms = [
   ['Today', 'Calls run in your browser. No phone rings yet.'],
-  ['Calling credit', `A new business gets ${rupees(WELCOME_PAISE)} of free credit. Browser calls use it at ${minutePrice} a minute.`],
+  ['Free credit', `${rupees(WELCOME_PAISE)} free credit to start, then ${minutePrice} a minute.`],
   ['Daily limit', `Each business can use up to ${dailyMinutes} minutes a day.`],
   ['Planned price', 'Confirmed with you before you ever pay.'],
   ['Taxes', 'Planned prices exclude 18% GST.'],
