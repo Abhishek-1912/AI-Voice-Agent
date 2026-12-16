@@ -13,7 +13,7 @@ const VOICE = 'http://127.0.0.1:8799'
 
 test('both services say they are alive and ready without a secret, and nothing more', async () => {
   assert.deepEqual((await t.request('/api/health')).json, { status: 'ok' })
-  assert.deepEqual((await t.request('/api/health/ready')).json, { status: 'ok', database: 'ok', queue: 'ok', voice: 'ok', migration: '029_super_admin.sql' })
+  assert.deepEqual((await t.request('/api/health/ready')).json, { status: 'ok', database: 'ok', queue: 'ok', voice: 'ok', migration: '030_disabled_users.sql' })
   assert.equal((await fetch(`${VOICE}/health`)).status, 200)
   assert.equal((await (await fetch(`${VOICE}/health/ready`)).json()).status, 'ok')
   assert.equal((await fetch(`${VOICE}/live/transcript/x`)).status, 403)

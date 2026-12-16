@@ -1,7 +1,7 @@
 'use server'
 
 import { randomUUID } from 'node:crypto'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import type { FormState } from '@/app/actions/workspace'
 import { db } from '@/lib/db'
@@ -195,4 +195,23 @@ export async function changeNumber(_prev: FormState, form: FormData): Promise<Fo
   log('info', 'admin.number_changed', { numberId: number, move })
   revalidatePath('/app/numbers')
   return saved(move === 'release' ? 'Number released.' : 'Saved.')
+}
+
+export async function setUserDisabled(_prev: FormState, form: FormData): Promise<FormState> {
+  const owner = await productOwner()
+  if (!owner) return refused
+  const user = field(form, 'user')
+  const disable = field(form, 'disabled') === 'yes'
+  const reason = reasonOf(form)
+  if (user === owner.id) return no('You cannot disable your own account.')
+  if (!reason) return no(NEEDS_REASON)
+  const changed = await db.transaction(async (tx) => {
+    const { rowCount } = await tx.execute(sql`update "user" set "disabledAt" = ${disable ? sql`now()` : sql`null`} where id = ${user}`)
+    if (!rowCount) return false
+    if (disable) await tx.execute(sql`delete from session where "userId" = ${user}`)
+    await audit(tx, owner, { action: disable ? 'user.disabled' : 'user.enabled', after: { userId: user }, reason })
+    return true
+  })
+  if (!changed) return no('That person no longer exists.')
+  return saved(disable ? 'Disabled and signed out.' : 'Enabled.')
 }

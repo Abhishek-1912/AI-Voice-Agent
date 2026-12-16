@@ -1,6 +1,6 @@
 import 'server-only'
 import { betterAuth } from 'better-auth'
-import { createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { twoFactor } from 'better-auth/plugins'
 import { pool } from '@/lib/db'
 import { sendMail } from '@/lib/mailer'
@@ -12,6 +12,17 @@ export const auth = betterAuth({
   ...authOptions,
   database: pool,
   plugins: [twoFactor({ issuer: 'UpliftCalls' })],
+  databaseHooks: {
+    session: {
+      create: {
+        // Every way of signing in makes a session, so a disabled person is stopped here.
+        before: async (session) => {
+          const { rows } = await pool.query('select 1 from "user" where id = $1 and "disabledAt" is not null', [session.userId])
+          if (rows.length) throw new APIError('FORBIDDEN', { message: 'This account is disabled. Please contact support.' })
+        },
+      },
+    },
+  },
   hooks: {
     after: createAuthMiddleware(async (ctx) => {
       // Turning two-step login on: sessions opened with the password alone are signed out.

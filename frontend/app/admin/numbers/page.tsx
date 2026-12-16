@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field } from '@/components/workspace/form-fields'
 import { Badge, PageHeader, Panel } from '@/components/workspace/primitives'
-import { allBusinesses } from '@/lib/admin'
+import { businessOptions } from '@/lib/admin'
 import { formatNumber } from '@/lib/phone-number'
 import { allNumbers, statusNames } from '@/lib/phone-numbers'
 import { requireProductOwner } from '@/lib/product-owner'
@@ -26,7 +26,7 @@ function Move({ id, move, label }: { id: number; move: string; label: string }) 
 export default async function NumbersAdminPage() {
   await connection()
   await requireProductOwner()
-  const [businesses, rows] = await Promise.all([allBusinesses(), allNumbers()])
+  const [businesses, rows] = await Promise.all([businessOptions(), allNumbers()])
   const waiting = rows.filter((r) => r.status === 'requested').length
 
   return (

@@ -1,5 +1,6 @@
 import 'server-only'
 import { sql } from 'drizzle-orm'
+import { PAGE_SIZE } from '@/lib/admin-paging'
 import { db } from '@/lib/db'
 
 // Everything the owner dashboard reads, for every business. Counts and money only: never a
@@ -63,7 +64,19 @@ export type BusinessRow = {
   price: number | null
 }
 
-async function businessRows(only?: number): Promise<BusinessRow[]> {
+/** What someone typed, as a "contains" pattern: their % and _ are ordinary letters. */
+const containing = (q: string) => `%${q.replace(/[\\%_]/g, '\\$&')}%`
+const offset = (page: number) => (Math.max(1, page) - 1) * PAGE_SIZE
+
+export type BusinessFilter = { q?: string; status?: string }
+
+const matching = ({ q, status }: BusinessFilter) => sql`
+  where true
+  ${q ? sql`and (w.name ilike ${containing(q)} or exists (select 1 from memberships m join "user" u on u.id = m.user_id
+      where m.workspace_id = w.id and m.role = 'owner' and u.email ilike ${containing(q)}))` : sql``}
+  ${status === 'suspended' ? sql`and w.blocked_at is not null` : status === 'active' ? sql`and w.blocked_at is null and w.deletion_requested_at is null` : status === 'deleting' ? sql`and w.deletion_requested_at is not null` : sql``}`
+
+async function businessRows(where: ReturnType<typeof sql>, page = 1): Promise<BusinessRow[]> {
   const { rows } = await db.execute<Omit<BusinessRow, 'paise' | 'balance'> & { paise: string; balance: string }>(sql`
     select w.id, w.name, w.plan,
       (select u.email from memberships m join "user" u on u.id = m.user_id
@@ -83,13 +96,43 @@ async function businessRows(only?: number): Promise<BusinessRow[]> {
       (select coalesce(sum(amount_paise), 0) from wallet_entries where workspace_id = w.id) as balance,
       w.price_paise_per_minute as price
     from workspaces w
-    ${only === undefined ? sql`` : sql`where w.id = ${only}`}
-    order by w.created_at desc limit 500`)
+    ${where}
+    order by w.created_at desc, w.id desc limit ${PAGE_SIZE} offset ${offset(page)}`)
   return rows.map((r) => ({ ...r, paise: Number(r.paise), balance: Number(r.balance) }))
 }
 
-export const allBusinesses = () => businessRows()
-export const oneBusiness = async (id: number) => (await businessRows(id))[0]
+export async function businessList(filter: BusinessFilter, page: number) {
+  const {
+    rows: [{ total }],
+  } = await db.execute<{ total: number }>(sql`select count(*)::int as total from workspaces w ${matching(filter)}`)
+  return { rows: await businessRows(matching(filter), page), total }
+}
+export const oneBusiness = async (id: number) => (await businessRows(sql`where w.id = ${id}`))[0]
+
+export async function userList(q: string, page: number) {
+  const where = q ? sql`where u.name ilike ${containing(q)} or u.email ilike ${containing(q)}` : sql``
+  const {
+    rows: [{ total }],
+  } = await db.execute<{ total: number }>(sql`select count(*)::int as total from "user" u ${where}`)
+  const { rows } = await db.execute<{
+    id: string
+    name: string
+    email: string
+    verified: boolean
+    disabled: boolean
+    joined: string
+    seen: string | null
+    businesses: string | null
+  }>(sql`
+    select u.id, u.name, u.email, u."emailVerified" as verified, u."disabledAt" is not null as disabled,
+      to_char(u."createdAt" at time zone 'Asia/Kolkata', 'DD Mon YYYY') as joined,
+      (select to_char(max(s."createdAt") at time zone 'Asia/Kolkata', 'DD Mon YYYY') from session s where s."userId" = u.id) as seen,
+      (select string_agg(w.name || ' (' || m.role || ')', ', ' order by w.name)
+         from memberships m join workspaces w on w.id = m.workspace_id where m.user_id = u.id) as businesses
+    from "user" u ${where}
+    order by u."createdAt" desc, u.id limit ${PAGE_SIZE} offset ${offset(page)}`)
+  return { rows, total }
+}
 
 export async function paymentList(workspaceId?: number) {
   const { rows } = await db.execute<{
@@ -107,5 +150,11 @@ export async function paymentList(workspaceId?: number) {
     from payments p left join workspaces w on w.id = p.workspace_id
     ${workspaceId === undefined ? sql`` : sql`where p.workspace_id = ${workspaceId}`}
     order by p.paid_on desc, p.id desc limit 200`)
+  return rows
+}
+
+/** Every business, for a "choose one" list. */
+export async function businessOptions() {
+  const { rows } = await db.execute<{ id: number; name: string }>(sql`select id, name from workspaces order by name, id`)
   return rows
 }

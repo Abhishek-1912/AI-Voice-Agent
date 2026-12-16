@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field, SelectField } from '@/components/workspace/form-fields'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
-import { allBusinesses, paymentList } from '@/lib/admin'
+import { businessOptions, paymentList } from '@/lib/admin'
 import { paymentMethods } from '@/lib/money'
 import { requireProductOwner } from '@/lib/product-owner'
 
@@ -14,7 +14,7 @@ const control = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm
 export default async function PaymentsPage() {
   await connection()
   await requireProductOwner()
-  const businesses = await allBusinesses()
+  const businesses = await businessOptions()
   const rows = await paymentList()
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 
