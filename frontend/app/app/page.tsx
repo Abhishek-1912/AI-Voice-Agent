@@ -16,12 +16,15 @@ export default async function OverviewPage() {
   const [all, leads, calls, days, described, phone] = await Promise.all([getAiCallers(), getLeads(), getCalls(), callsByDay(workspace.id), hasBusinessInfo(workspace.id), numberOf(workspace.id)])
   const callers = all.filter((c) => c.status !== 'archived')
 
-  const seconds = calls.reduce((sum, c) => sum + c.durationSec, 0)
+  // Test calls are simulations: they are shown, labelled, but never counted as calls.
+  const real = calls.filter((c) => !c.isTest)
+  const tests = calls.length - real.length
+  const seconds = real.reduce((sum, c) => sum + c.durationSec, 0)
   const kpis = [
-    { icon: PhoneCall, label: 'Calls', value: String(calls.length), note: 'All saved calls, tests included' },
-    { icon: Clock3, label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
-    { icon: Users, label: 'Leads', value: String(leads.length), note: 'In your list' },
-    { icon: Bot, label: 'AI employees', value: String(callers.length), note: 'Saved' },
+    { name: 'calls', icon: PhoneCall, label: 'Real calls', value: String(real.length), note: 'Test calls not counted' },
+    { name: 'minutes', icon: Clock3, label: 'Call minutes', value: String(Math.ceil(seconds / 60)), note: `Total ${formatDuration(seconds)}` },
+    { name: 'leads', icon: Users, label: 'Leads', value: String(leads.length), note: 'In your list' },
+    { name: 'agents', icon: Bot, label: 'AI employees', value: String(callers.length), note: 'Saved' },
   ]
   const cost = calls.reduce((sum, c) => sum + c.cost, 0)
 
@@ -67,7 +70,7 @@ export default async function OverviewPage() {
                 <k.icon className="size-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="font-heading text-3xl font-bold tracking-tight">{k.value}</p>
+            <p data-total={k.name} className="font-heading text-3xl font-bold tracking-tight">{k.value}</p>
             <p className="text-xs text-muted-foreground">{k.note}</p>
           </div>
         ))}
@@ -84,7 +87,7 @@ export default async function OverviewPage() {
       </div>
 
       <Panel
-        title="Calls in the last 7 days"
+        title="Real calls in the last 7 days"
         action={
           <Link href="/app/analytics" className="flex items-center gap-1 text-xs text-primary hover:underline">
             Analytics <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -92,6 +95,9 @@ export default async function OverviewPage() {
         }
       >
         <CallsChart days={days} />
+        <p className="px-5 pb-4 text-xs text-muted-foreground">
+          Test calls (TEST MODE), not counted here: <span data-total="tests">{tests}</span>
+        </p>
       </Panel>
 
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
@@ -164,6 +170,7 @@ export default async function OverviewPage() {
                 <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">{c.startedAt.split(', ')[1]}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{c.contact}</span>
+                  {c.isTest && <span className="block text-xs font-semibold text-primary">TEST MODE</span>}
                   <span className="block truncate text-xs text-muted-foreground">{c.outcome}</span>
                 </span>
                 <span className="hidden font-mono text-xs text-muted-foreground sm:block">{formatDuration(c.durationSec)}</span>

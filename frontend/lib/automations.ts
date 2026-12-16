@@ -58,7 +58,7 @@ async function sendSummaries() {
       rows: [calls],
     } = await pool.query<{ total: number; qualified: number }>(
       `select count(*)::int as total, count(*) filter (where qualified)::int as qualified from calls
-       where workspace_id = $1 and (started_at at time zone '${zone}')::date = (now() at time zone '${zone}')::date - 1`,
+       where workspace_id = $1 and not is_test and (started_at at time zone '${zone}')::date = (now() at time zone '${zone}')::date - 1`,
       [id],
     )
     const text = [

@@ -15,16 +15,19 @@ export default async function AnalyticsPage() {
     { title: 'Results you marked', rows: analysis.result },
   ]
   const cards = [
-    { label: 'Calls', value: String(totals.calls), icon: PhoneCall },
-    { label: 'Minutes', value: minutes(totals.seconds), icon: Clock3 },
-    { label: 'Appointments', value: String(totals.appointments), icon: CalendarCheck },
-    { label: 'Qualified leads', value: String(totals.qualified), icon: CheckCircle2 },
-    { label: 'Call-back requests', value: String(totals.handoffs), icon: PhoneForwarded },
+    { name: 'calls', label: 'Calls', value: String(totals.calls), icon: PhoneCall },
+    { name: 'minutes', label: 'Minutes', value: minutes(totals.seconds), icon: Clock3 },
+    { name: 'appointments', label: 'Appointments', value: String(totals.appointments), icon: CalendarCheck },
+    { name: 'qualified', label: 'Qualified leads', value: String(totals.qualified), icon: CheckCircle2 },
+    { name: 'handoffs', label: 'Call-back requests', value: String(totals.handoffs), icon: PhoneForwarded },
   ]
   return (
     <>
       <SameBusiness id={id} />
-      <PageHeader title="Analytics" description="What your AI employees did. Test calls in the browser are counted too." />
+      <PageHeader title="Analytics" description="Real calls only. Test calls made in the browser are not counted, except in Appointments." />
+      <p className="text-sm text-muted-foreground">
+        Test calls (TEST MODE), not counted above: <span data-total="tests">{totals.tests}</span>
+      </p>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {cards.map((c) => (
           <div key={c.label} className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-5 shadow-sm shadow-ink/5">
@@ -34,7 +37,7 @@ export default async function AnalyticsPage() {
                 <c.icon className="size-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="font-heading text-3xl font-bold tracking-tight">{c.value}</p>
+            <p data-total={c.name} className="font-heading text-3xl font-bold tracking-tight">{c.value}</p>
           </div>
         ))}
       </div>

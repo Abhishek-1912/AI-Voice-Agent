@@ -45,6 +45,8 @@ export type CallRecord = {
   sentiment: string | null
   score: number | null
   campaign: string | null
+  /** A simulated call: no phone rang. */
+  isTest?: boolean
   cost: number
   startedAt: string
   summary: string

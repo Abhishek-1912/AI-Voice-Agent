@@ -86,6 +86,9 @@ describe('workflow rules', { timeout: 200_000 }, () => {
       [a.id],
     )
     await t.savedCall(a, { state: 'COMPLETED', started: new Date(Date.now() - 24 * 3600_000) })
+    // A test call from yesterday is not counted.
+    const tried = await t.savedCall(a, { state: 'COMPLETED', started: new Date(Date.now() - 24 * 3600_000) })
+    await t.db.query('update calls set is_test = true where id = $1', [tried.id])
     await t.db.query(`update workspaces set summary_sent_on = current_date - 3 where id = $1`, [a.id])
     await t.waitFor(async () => mails('Today at').length >= 1, 'the summary', 20_000)
     await quiet(2000)
