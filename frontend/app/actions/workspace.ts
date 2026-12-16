@@ -3,7 +3,9 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { record } from '@/lib/activity'
-import { db } from '@/lib/db'
+import { addLeads, type NewLead } from '@/lib/consent'
+import { evidenceFrom } from '@/lib/consent-rules'
+import { db, pool } from '@/lib/db'
 import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
@@ -28,6 +30,13 @@ function text(form: FormData, key: string, max: number, required = false) {
   if (required && !value) throw new Error(`${key} is required`)
   if (value.length > max) throw new Error(`${key} must be at most ${max} characters`)
   return value
+}
+
+/** What the form says about how consent was given or withdrawn. Throws with the message to show. */
+function evidence(form: FormData, status: 'granted' | 'withdrawn') {
+  const result = evidenceFrom(status, { method: text(form, 'consentMethod', 40), wording: text(form, 'consentWording', 600), obtainedOn: text(form, 'consentDate', 10) })
+  if (!result.ok) throw new Error(result.error)
+  return result.evidence
 }
 
 function oneOf<T extends string>(value: string, allowed: readonly T[], label: string): T {
@@ -169,8 +178,8 @@ export async function createLead(_prev: FormState, form: FormData): Promise<Form
   try {
     const mobile = indianMobile(phone(form))
     if (!mobile) throw new Error('Enter a 10-digit mobile number')
-    const added = await db.insert(leads).values({
-      workspaceId: workspace.id,
+    const consent = oneOf(text(form, 'consent', 20) || 'Missing', consentValues, 'consent')
+    const lead = {
       name: text(form, 'name', 120, true),
       phone: mobile,
       source: text(form, 'source', 60) || 'Manual entry',
@@ -178,10 +187,12 @@ export async function createLead(_prev: FormState, form: FormData): Promise<Form
       owner: text(form, 'owner', 80) || 'Unassigned',
       budget: text(form, 'budget', 60) || null,
       interest: text(form, 'interest', 120) || null,
-      consent: oneOf(text(form, 'consent', 20) || 'Missing', consentValues, 'consent'),
-    })
-      .onConflictDoNothing()
-      .returning({ id: leads.id })
+    }
+    const row: NewLead =
+      consent === 'Missing'
+        ? { ...lead, status: consent }
+        : { ...lead, status: consent, evidence: evidence(form, consent === 'Verified' ? 'granted' : 'withdrawn') }
+    const added = await addLeads(pool, { workspaceId: workspace.id, userId: workspace.userId, role: workspace.role }, [row], 'lead_form')
     if (added.length === 0) throw new Error('This phone number is already in your list')
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not save lead' }
@@ -259,13 +270,14 @@ export async function importLeads(_prev: ImportState, form: FormData): Promise<I
     if (file.size > 500_000) throw new Error('The file is too big. Keep it under 500 KB.')
     const { rows, rejected, repeated } = readLeads(await file.text())
 
-    const added = rows.length
-      ? await db
-          .insert(leads)
-          .values(rows.map((r) => ({ ...r, workspaceId: workspace.id, source: 'CSV upload' })))
-          .onConflictDoNothing()
-          .returning({ id: leads.id })
-      : []
+    // A file that says "yes" for anyone needs to say how they agreed and to what. Nothing is added without it.
+    const given = rows.some((r) => r.consent === 'Verified') ? evidence(form, 'granted') : null
+    const added = await addLeads(
+      pool,
+      { workspaceId: workspace.id, userId: workspace.userId, role: workspace.role },
+      rows.map(({ consent, ...r }): NewLead => ({ ...r, source: 'CSV upload', ...(consent === 'Verified' && given ? { status: 'Verified', evidence: given } : { status: 'Missing' }) })),
+      'csv_import',
+    )
     if (added.length) await record(workspace.id, workspace.userId, 'Imported leads', `${added.length} added`)
     revalidatePath('/app/leads')
     revalidatePath('/app')

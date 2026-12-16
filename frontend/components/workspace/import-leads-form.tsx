@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 import { importLeads, type ImportState } from '@/app/actions/workspace'
 import { Button } from '@/components/ui/button'
+import { ConsentFields } from '@/components/workspace/consent-fields'
 import { FormStatus } from '@/components/workspace/form-fields'
 import { OrgField } from '@/components/workspace/org-field'
 import { Panel } from '@/components/workspace/primitives'
@@ -31,8 +32,10 @@ export function ImportLeadsForm({ org }: { org: number }) {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Write yes under consent only for people who agreed to receive calls.
+          Write yes under consent only for people who agreed to receive calls. If anyone has yes, fill in the lines below:
+          they are kept as the proof for those people.
         </p>
+        <ConsentFields granted optional />
         <FormStatus state={state} />
         {state.rejected && state.rejected.length > 0 && (
           <ul className="text-sm text-destructive">
