@@ -304,3 +304,22 @@ export const phoneNumbers = pgTable('phone_numbers', {
   activatedAt: timestamp('activated_at', { withTimezone: true }),
   releasedAt: timestamp('released_at', { withTimezone: true }),
 })
+
+export const outgoingHooks = pgTable('outgoing_hooks', {
+  workspaceId: integer('workspace_id').primaryKey(),
+  url: text('url').notNull(),
+  secret: text('secret').notNull(),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  lastOk: boolean('last_ok'),
+  lastNote: text('last_note').notNull().default(''),
+})
+
+export const outgoingEvents = pgTable('outgoing_events', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  event: text('event').notNull(),
+  refId: integer('ref_id'),
+  attempts: integer('attempts').notNull().default(0),
+  runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
