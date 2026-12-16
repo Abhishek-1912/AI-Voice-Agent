@@ -6,16 +6,17 @@ import { normalizeNumber } from '@/lib/phone-number'
 import { findNumber } from '@/lib/phone-numbers'
 
 export type Incoming =
-  | { accept: true; callId: number; sdp: string; type: string }
+  | { accept: true; callId: number; sdp: string; type: string; url?: string }
   | { accept: false; reason: 'unknown_number' | 'paused' | 'no_agent' | 'wallet' | 'busy' | 'unavailable'; message: string; status: number }
 
 const no = (reason: Extract<Incoming, { accept: false }>['reason'], message: string, status = 200): Incoming => ({ accept: false, reason, message, status })
 
 /**
  * Someone calls a business number: finds the business, its phone AI employee and starts the call, charged like any other.
- * A phone company calls this through /api/telephony/incoming. The practice call in the browser calls it too, with no company in between.
+ * Plivo reaches this through /api/telephony/plivo/answer and gets an address to stream the audio to (`stream`).
+ * A company that speaks WebRTC uses /api/telephony/incoming. The practice call in the browser uses it too, with no company in between.
  */
-export async function answerIncoming(input: { to: string; from: string; sdp: unknown; practice: boolean; workspaceId?: number }): Promise<Incoming> {
+export async function answerIncoming(input: { to: string; from: string; sdp?: unknown; stream?: boolean; practice: boolean; workspaceId?: number }): Promise<Incoming> {
   const to = normalizeNumber(input.to)
   const row = to ? await findNumber(to) : undefined
   // A practice call may only use the caller's own business's number.
@@ -30,9 +31,9 @@ export async function answerIncoming(input: { to: string; from: string; sdp: unk
     use: 'published',
     channel: 'phone',
     incoming: { from: input.from, practice: input.practice },
-    offer: { sdp: input.sdp },
+    offer: input.stream ? undefined : { sdp: input.sdp },
   })
-  if (started.ok) return { accept: true, callId: started.callId, sdp: started.sdp, type: started.type }
+  if (started.ok) return { accept: true, callId: started.callId, sdp: started.sdp, type: started.type, url: started.url }
   if (started.status === 429) return /wallet/i.test(started.error) ? no('wallet', started.error) : no('busy', started.error)
   if (started.status === 409 || started.status === 404 || started.status === 403) return no('no_agent', started.error)
   return no('unavailable', started.error, started.status)

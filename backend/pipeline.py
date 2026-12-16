@@ -137,11 +137,12 @@ def build_services(language, prompt, voice):
     )
 
 
-async def run_call(connection, call, spec, business, context, max_seconds):
+async def run_call(connection, call, spec, business, context, max_seconds, transport=None):
+    """A browser call comes with its WebRTC connection; a phone call brings the transport its audio arrives on."""
     language = spec.language_code
     opening = disclosure.opening(spec.greeting, language)
     recorder = AudioBufferProcessor(sample_rate=SAMPLE_RATE, buffer_size=SAMPLE_RATE * 2 * RECORD_EVERY_SECONDS)
-    transport = SmallWebRTCTransport(
+    transport = transport or SmallWebRTCTransport(
         webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
     )
