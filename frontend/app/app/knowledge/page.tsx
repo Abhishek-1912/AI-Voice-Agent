@@ -39,11 +39,14 @@ function ItemForm({ org, item }: { org: number; item?: Item }) {
   )
 }
 
-export default async function KnowledgePage() {
+export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   await connection()
   const { role, id: org } = await requireWorkspace()
   const [items, agents] = await Promise.all([listItems(pool, org), listAgents(org, false)])
   const edit = can(role, 'callers.edit')
+  const asked = (await searchParams).q
+  const query = (typeof asked === 'string' ? asked : '').trim()
+  const found = query ? items.filter((item) => `${item.title}\n${item.content}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())) : items
 
   return (
     <>
@@ -58,9 +61,24 @@ export default async function KnowledgePage() {
         </Panel>
       )}
       <Panel title="Library">
-        {!items.length && <p className="p-5 text-sm text-muted-foreground">Nothing here yet.</p>}
+        {items.length > 0 && (
+          <form className="flex gap-2 border-b border-border p-4" role="search">
+            <input
+              type="search"
+              name="q"
+              defaultValue={query}
+              aria-label="Search the library"
+              placeholder="Search titles and text"
+              className="h-10 w-full max-w-sm rounded-lg border border-input bg-card px-3 text-sm"
+            />
+            <Button type="submit" variant="outline" size="lg">
+              Search
+            </Button>
+          </form>
+        )}
+        {!found.length && <p className="p-5 text-sm text-muted-foreground">{items.length ? 'Nothing matches.' : 'Nothing here yet.'}</p>}
         <ul className="divide-y divide-border">
-          {items.map((item) => {
+          {found.map((item) => {
             const users = agents.filter((a) => a.draft.knowledgeIds?.includes(item.id))
             return (
               <li key={item.id} className="flex flex-col gap-2 p-5 text-sm">

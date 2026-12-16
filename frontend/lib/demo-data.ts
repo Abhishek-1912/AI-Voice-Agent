@@ -38,6 +38,12 @@ export type CallRecord = {
   durationSec: number
   status: 'Completed' | 'Transferred' | 'No answer' | 'Busy' | 'Failed'
   outcome: string
+  /** Chosen from a fixed list by a person; null until then. */
+  result: string | null
+  /** The model's guess after the call; null when it gave none. */
+  intent: string | null
+  sentiment: string | null
+  score: number | null
   campaign: string | null
   /** A simulated call: no phone rang. */
   isTest?: boolean

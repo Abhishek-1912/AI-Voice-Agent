@@ -142,6 +142,10 @@ export const calls = pgTable('calls', {
   isTest: boolean('is_test').notNull().default(false),
   // Whether every required lead question was answered. Null when the employee does not qualify leads.
   qualified: boolean('qualified'),
+  outcomeCode: text('outcome_code'),
+  intent: text('intent'),
+  sentiment: text('sentiment'),
+  qualityScore: integer('quality_score'),
   handoffReason: text('handoff_reason').notNull().default(''),
   handoffAt: timestamp('handoff_at', { withTimezone: true }),
 })

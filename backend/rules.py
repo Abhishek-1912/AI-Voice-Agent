@@ -122,11 +122,24 @@ NO_ANSWER = {
 }
 
 
+INTENTS = ("Booking", "Enquiry", "Complaint", "Not interested", "Other")
+SENTIMENTS = ("Positive", "Neutral", "Negative")
+
+
+def one_of(value, allowed):
+    """The model's word, spelled as in the list, or None when it is not one of them."""
+    return next((item for item in allowed if isinstance(value, str) and value.strip().lower() == item.lower()), None)
+
+
 def summarize(request, complete):
     lines = [f"{'AI' if m.get('speaker') == 'AI' else 'Caller'}: {str(m.get('text', ''))[:1000]}" for m in request.get("transcript", [])[-60:]]
     system = (
         "Summarise this phone call for the business owner in simple English. Answer with only JSON: "
-        '{"outcome": "a few words", "summary": "two short sentences", "fields": {"detail name": "value"}}. '
+        '{"outcome": "a few words", "summary": "two short sentences", "fields": {"detail name": "value"}, '
+        '"intent": "what the caller wanted", "sentiment": "how the caller felt", "score": 0}. '
+        f"intent is one of: {', '.join(INTENTS)}. sentiment is one of: {', '.join(SENTIMENTS)}. "
+        "score is a whole number from 0 to 100 for how well the AI handled the call: it answered what was asked, "
+        "did not repeat itself and did its job. "
         "Say the caller chose or booked a time only if the caller's own words choose it; a time the AI only offered is not chosen. "
         "Name each detail in fields exactly as it is written in the list, without translating it. "
         f"In fields use only details the caller actually said; leave out a detail that was not said. List: {str(request.get('collect', ''))[:2000]}"
@@ -137,6 +150,9 @@ def summarize(request, complete):
         data = json.loads(found.group())
         fields = [{"label": str(k)[:80], "value": str(v)[:200]} for k, v in dict(data.get("fields") or {}).items()
                   if v and str(v).strip().lower().strip(".") not in NO_ANSWER]
-        return {"outcome": str(data["outcome"])[:160], "summary": str(data["summary"])[:1000], "fields": fields}
+        score = data.get("score")
+        return {"outcome": str(data["outcome"])[:160], "summary": str(data["summary"])[:1000], "fields": fields,
+                "intent": one_of(data.get("intent"), INTENTS), "sentiment": one_of(data.get("sentiment"), SENTIMENTS),
+                "score": score if type(score) is int and 0 <= score <= 100 else None}
     except (AttributeError, KeyError, TypeError, ValueError):
         raise RuntimeError("Could not make a summary. Try End call again.") from None

@@ -1,7 +1,9 @@
 "use client";
 
 import { PRACTICE_CAMPAIGN } from "@/lib/money"
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { saveCallResult } from "@/app/actions/lead-care";
+import { callResults } from "@/lib/call-result-codes";
 import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteButton } from "@/components/workspace/delete-button";
@@ -26,6 +28,37 @@ function Recording({ id }: { id: number }) {
   );
 }
 
+function ResultSelect({ org, id, result }: { org: number; id: number; result: string | null }) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState("");
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <span className="text-muted-foreground">Result</span>
+      <select
+        value={result ?? ""}
+        disabled={pending}
+        onChange={(event) => {
+          const form = new FormData();
+          form.set("org", String(org));
+          form.set("id", String(id));
+          form.set("result", event.target.value);
+          startTransition(async () => {
+            const saved = await saveCallResult(form);
+            setError(saved.ok ? "" : (saved.error ?? ""));
+          });
+        }}
+        className="h-9 rounded-md border border-input bg-card px-2 disabled:opacity-50"
+      >
+        <option value="">Not set</option>
+        {callResults.map((r) => (
+          <option key={r}>{r}</option>
+        ))}
+      </select>
+      {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
+    </label>
+  );
+}
+
 export function CallExplorer({ org, calls, canDelete }: { org: number; calls: CallRecord[]; canDelete: boolean }) {
   const [selectedId, setSelectedId] = useState<number | undefined>(
     calls[0]?.id,
@@ -33,9 +66,10 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
   const [logging, setLogging] = useState(false);
   const [filter, setFilter] = useState<"All" | "Inbound" | "Outbound">("All");
   const [employee, setEmployee] = useState("");
+  const [wanted, setWanted] = useState("");
   const employees = [...new Map(calls.flatMap((c) => (c.agentId ? [[c.agentId, c.agentName ?? c.agent] as const] : [])))];
   const list = calls.filter(
-    (c) => (filter === "All" || c.direction === filter) && (!employee || c.agentId === Number(employee)),
+    (c) => (filter === "All" || c.direction === filter) && (!employee || c.agentId === Number(employee)) && (!wanted || c.result === wanted),
   );
   const call = list.find((c) => c.id === selectedId) ?? list[0];
 
@@ -106,6 +140,19 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
               </select>
             </div>
           )}
+          <div className="border-b border-border p-2">
+            <select
+              value={wanted}
+              onChange={(event) => setWanted(event.target.value)}
+              aria-label="Filter by result"
+              className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+            >
+              <option value="">All results</option>
+              {callResults.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </div>
           {!list.length && <p className="p-4 text-sm text-muted-foreground">No calls match.</p>}
           <ul className="divide-y divide-border">
             {list.map((c) => (
@@ -181,6 +228,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                   </Badge>
                 </div>
               </div>
+              <ResultSelect key={call.id} org={org} id={call.id} result={call.result} />
               {call.handoffReason && (
                 <p className="rounded-lg border border-border p-3 text-sm">{`Call back requested: ${call.handoffReason}.`}</p>
               )}
@@ -266,6 +314,22 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
               )}
             </Panel>
             <div className="flex flex-col gap-6">
+              {(call.intent || call.sentiment || call.score !== null) && (
+                <Panel title="Analysis (the AI’s guess)">
+                  <dl className="divide-y divide-border">
+                    {[
+                      ["Caller wanted", call.intent],
+                      ["Caller felt", call.sentiment],
+                      ["AI handling", call.score === null ? null : `${call.score} out of 100`],
+                    ].map(([label, value]) => (
+                      <div key={label} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="text-right">{value ?? "Not clear"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Panel>
+              )}
               <Panel title="Summary">
                 <p className="p-5 text-sm leading-relaxed">{call.summary}</p>
               </Panel>
