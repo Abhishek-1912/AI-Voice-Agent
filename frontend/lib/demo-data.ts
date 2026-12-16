@@ -38,6 +38,8 @@ export type CallRecord = {
   durationSec: number
   status: 'Completed' | 'Transferred' | 'No answer' | 'Busy' | 'Failed'
   outcome: string
+  /** Chosen from a fixed list by a person; null until then. */
+  result: string | null
   campaign: string | null
   cost: number
   startedAt: string
