@@ -1,5 +1,6 @@
 // What is made from a finished call: the booking, the summary and the lead's note. Safe to run again.
 import { redact, redactLines } from '@/lib/redact'
+import { analysisOf } from '@/lib/call-analysis-values'
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { collectOf, type AgentConfig } from '@/lib/agents/config'
 import { db } from '@/lib/db'
@@ -8,7 +9,7 @@ import { JobError, type Job } from '@/lib/jobs'
 import { voice } from '@/lib/voice'
 
 type Call = typeof calls.$inferSelect
-type Summary = { outcome: string; summary: string; fields: { label: string; value: string }[] }
+type Summary = { outcome: string; summary: string; fields: { label: string; value: string }[]; intent?: unknown; sentiment?: unknown; score?: unknown }
 
 const mine = (job: Job) => and(eq(calls.id, job.callId), eq(calls.workspaceId, job.workspaceId))
 const slotOf = (job: Job) => (typeof job.payload.slot === 'string' ? new Date(job.payload.slot) : null)
@@ -80,6 +81,7 @@ async function save(job: Job, result: Summary, booking: string, qualified: boole
         fields: result.fields.map((f) => ({ label: f.label, value: redact(f.value) })),
         processing: 'done',
         qualified,
+        ...analysisOf(result),
       })
       .where(mine(job))
     // With the result, so a call that has one cannot lose its email. One per call; the job decides what it says.

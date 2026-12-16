@@ -36,6 +36,7 @@ describe('call lifecycle', { timeout: 300_000 }, () => {
     assert.ok(call.duration_sec >= 5 && call.duration_sec <= 15, `duration ${call.duration_sec}`)
     assert.ok(call.transcript.some((l) => l.text.includes('tomorrow at 5 pm')), JSON.stringify(call.transcript))
     assert.match(call.summary, /^Added to Appointments\. The caller asked for a visit\./)
+    assert.deepEqual([call.intent, call.sentiment, call.quality_score], ['Booking', 'Positive', 80])
     assert.equal(call.outcome, 'Asked for a visit')
     assert.equal(t.summaries(), summaries + 1)
     assert.equal((await t.rows('select * from appointments where session_id = $1', [call.session_id])).length, 1)

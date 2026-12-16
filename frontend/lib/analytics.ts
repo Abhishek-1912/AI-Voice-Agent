@@ -38,3 +38,24 @@ export async function businessTotals(workspaceId: number) {
   ])
   return { ...call, appointments: appointment.count }
 }
+
+/** What the calls were about and how they went. Only calls the model could read are counted. */
+export async function callAnalysis(workspaceId: number) {
+  const count = async (column: typeof calls.intent | typeof calls.sentiment | typeof calls.outcomeCode) =>
+    db
+      .select({ name: sql<string>`${column}`, calls: sql<number>`count(*)::int` })
+      .from(calls)
+      .where(and(eq(calls.workspaceId, workspaceId), sql`${column} is not null`))
+      .groupBy(column)
+      .orderBy(sql`2 desc`, column)
+  const [intent, sentiment, result, [score]] = await Promise.all([
+    count(calls.intent),
+    count(calls.sentiment),
+    count(calls.outcomeCode),
+    db
+      .select({ average: sql<number | null>`round(avg(${calls.qualityScore}))::int`, scored: sql<number>`count(${calls.qualityScore})::int` })
+      .from(calls)
+      .where(eq(calls.workspaceId, workspaceId)),
+  ])
+  return { intent, sentiment, result, score }
+}

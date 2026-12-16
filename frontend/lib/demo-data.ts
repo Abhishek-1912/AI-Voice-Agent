@@ -40,6 +40,10 @@ export type CallRecord = {
   outcome: string
   /** Chosen from a fixed list by a person; null until then. */
   result: string | null
+  /** The model's guess after the call; null when it gave none. */
+  intent: string | null
+  sentiment: string | null
+  score: number | null
   campaign: string | null
   cost: number
   startedAt: string
