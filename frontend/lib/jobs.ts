@@ -6,6 +6,7 @@ import { runAutomations } from '@/lib/automations'
 import { db } from '@/lib/db'
 import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
+import { giveUpLowBalance, lowBalanceMail } from '@/lib/low-balance-mail'
 import { giveUpPostCall, postCall } from '@/lib/post-call'
 
 export type Job = { id: number; kind: string; workspaceId: number; callId: number; payload: Record<string, unknown>; attempts: number; abandoned: boolean }
@@ -16,6 +17,8 @@ const handlers: Record<string, { run: (job: Job) => Promise<void>; giveUp: (job:
   alert_mail: { run: alertMail, giveUp: async () => {} },
   // The request stays on the call, so there is nothing to tidy up when the email cannot be sent.
   handoff_mail: { run: handoffMail, giveUp: async () => {} },
+  // Given up on: the next call that finds the balance low tries again.
+  low_balance_mail: { run: lowBalanceMail, giveUp: giveUpLowBalance },
 }
 
 const setting = (name: string, fallback: number) => Number(process.env[name]) || fallback

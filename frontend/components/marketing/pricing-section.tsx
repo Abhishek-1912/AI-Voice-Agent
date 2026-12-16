@@ -2,10 +2,13 @@ import Link from 'next/link'
 import { Check } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { limitsFrom } from '@/lib/limits'
+import { pricePerMinute, rupees, STANDARD_PRICE } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
 // The same limit the app enforces, so the website cannot say something else.
 const dailyMinutes = limitsFrom(process.env).orgDailySeconds / 60
+// The wallet's price too. With charging switched off (0) the site still names the standard one.
+const minutePrice = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
 
 const plans = [
   {
@@ -23,7 +26,7 @@ const plans = [
     name: 'Phone calls',
     price: 'Soon',
     cadence: 'paid plans',
-    usage: 'Planned ₹5 / min',
+    usage: `Planned ${minutePrice} / min`,
     credits: 'Not on sale yet',
     features: ['Real phone numbers', 'Calling a customer list', 'Retries and calling hours', 'Result tracking'],
     cta: 'Book a demo',

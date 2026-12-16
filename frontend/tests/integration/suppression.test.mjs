@@ -113,7 +113,7 @@ describe('the list', { timeout: 120_000 }, () => {
     const one = phone()
     const two = phone()
     await pool.query(`insert into leads (workspace_id, name, phone, consent, stage) values ($1, 'x', $2, 'Verified', 'Do Not Contact'), ($1, 'y', $3, 'Revoked', 'New')`, [a.id, one, two.slice(3)])
-    const backfill = readFileSync(new URL('../../db/migrations/020_suppression.sql', import.meta.url), 'utf8').split('-- backfill')[1]
+    const backfill = readFileSync(new URL('../../db/migrations/021_suppression.sql', import.meta.url), 'utf8').split('-- backfill')[1]
     await pool.query(backfill)
     assert.equal(await dnc.isSuppressed(pool, a.id, one), true)
     assert.equal(await dnc.isSuppressed(pool, a.id, two), true)

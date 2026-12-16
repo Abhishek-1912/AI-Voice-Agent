@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { affordableSeconds, callCost, parsePrice, parseRupees, pricePerMinute, rupees, STANDARD_PRICE } from '../../lib/money.ts'
+import { affordableSeconds, callCost, lowBalanceBelow, parsePrice, parseRupees, pricePerMinute, rupees, STANDARD_PRICE } from '../../lib/money.ts'
 
 test('rupees typed by a person become paise', () => {
   assert.equal(parseRupees('1500'), 150000)
@@ -49,4 +49,12 @@ test('a typed price may be empty (standard) or zero (free), but not negative or 
   assert.deepEqual(parsePrice(' ₹6.50 '), { ok: true, paise: 650 })
   assert.deepEqual(parsePrice('0'), { ok: true, paise: 0 })
   for (const typed of ['-1', 'six', '6.555', '1001']) assert.equal(parsePrice(typed).ok, false, typed)
+})
+
+test('a balance is low when it pays for fewer than 10 minutes, unless the setting or a free price says otherwise', () => {
+  assert.equal(lowBalanceBelow(600, {}), 6000)
+  assert.equal(lowBalanceBelow(600, { LOW_BALANCE_MINUTES: '5' }), 3000)
+  assert.equal(lowBalanceBelow(600, { LOW_BALANCE_MINUTES: '0' }), 0)
+  assert.equal(lowBalanceBelow(600, { LOW_BALANCE_MINUTES: 'many' }), 6000)
+  assert.equal(lowBalanceBelow(0, {}), 0)
 })

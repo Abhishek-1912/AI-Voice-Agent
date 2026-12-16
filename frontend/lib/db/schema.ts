@@ -27,6 +27,7 @@ export const workspaces = pgTable('workspaces', {
   callsPerDay: integer('calls_per_day').notNull().default(1),
   callsPerWeek: integer('calls_per_week').notNull().default(3),
   emailAlerts: boolean('email_alerts').notNull().default(true),
+  lowBalanceMailed: boolean('low_balance_mailed').notNull().default(false),
   reminderHours: integer('reminder_hours'),
   morningSummary: boolean('morning_summary').notNull().default(false),
   summarySentOn: date('summary_sent_on'),
