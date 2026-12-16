@@ -211,6 +211,11 @@ async def ready():
     }
 
 
+@live.get("/providers")
+async def provider_status():
+    return {"providers": providers.status()}
+
+
 @live.get("/voices")
 async def voices():
     speech = providers.load("tts")

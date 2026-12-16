@@ -8,9 +8,11 @@ const links = [
   ['/admin', 'Overview'],
   ['/admin/businesses', 'Businesses'],
   ['/admin/users', 'Users'],
-  ['/admin/payments', 'Payments'],
+  ['/admin/calls', 'Calls'],
+  ['/admin/payments', 'Billing'],
   ['/admin/numbers', 'Phone numbers'],
   ['/admin/demos', 'Demo requests'],
+  ['/admin/health', 'System health'],
   ['/admin/audit', 'Audit log'],
 ] as const
 

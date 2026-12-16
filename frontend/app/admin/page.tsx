@@ -22,9 +22,11 @@ export default async function OverviewPage() {
           ['Businesses', totals.businesses],
           ['New in 30 days', totals.newBusinesses],
           ['Users', totals.users],
+          ['AI employees', totals.agents],
+          ['Failed calls this month', totals.failed],
           ['Calls this month', totals.calls],
           ['Minutes this month', minutes(totals.seconds)],
-          ['Blocked', totals.blocked],
+          ['Suspended', totals.blocked],
         ]}
       />
       <Panel title="Revenue by month">

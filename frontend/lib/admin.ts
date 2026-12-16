@@ -18,6 +18,8 @@ export async function overview() {
     newBusinesses: number
     blocked: number
     users: number
+    agents: number
+    failed: number
     calls: number
     seconds: number
     monthPaise: string
@@ -28,6 +30,8 @@ export async function overview() {
       (select count(*) from workspaces where created_at > now() - interval '30 days')::int as "newBusinesses",
       (select count(*) from workspaces where blocked_at is not null)::int as blocked,
       (select count(*) from "user")::int as users,
+      (select count(*) from ai_callers)::int as agents,
+      (select count(*) from calls where state = 'FAILED' and ${thisMonth('started_at')})::int as failed,
       (select count(*) from usage_events where ${thisMonth('started_at')})::int as calls,
       (select coalesce(sum(seconds), 0) from usage_events where ${thisMonth('started_at')})::int as seconds,
       (select coalesce(sum(amount_paise), 0) from payments where voided_at is null and ${paidThisMonth}) as "monthPaise",
@@ -157,4 +161,42 @@ export async function paymentList(workspaceId?: number) {
 export async function businessOptions() {
   const { rows } = await db.execute<{ id: number; name: string }>(sql`select id, name from workspaces order by name, id`)
   return rows
+}
+
+export async function walletBalances() {
+  const { rows } = await db.execute<{ id: number; name: string; paise: string }>(sql`
+    select w.id, w.name, coalesce(sum(e.amount_paise), 0) as paise
+    from workspaces w left join wallet_entries e on e.workspace_id = w.id
+    group by w.id order by 3, w.name limit 200`)
+  return rows.map((r) => ({ ...r, paise: Number(r.paise) }))
+}
+
+/** Money added to wallets: payments, free credit and the welcome credit. */
+export async function recentTopUps() {
+  const { rows } = await db.execute<{ id: number; business: string | null; kind: string; paise: string; at: string }>(sql`
+    select e.id, w.name as business, e.kind, e.amount_paise as paise, to_char(e.created_at at time zone 'Asia/Kolkata', 'DD Mon YYYY HH24:MI') as at
+    from wallet_entries e left join workspaces w on w.id = e.workspace_id
+    where e.amount_paise > 0 order by e.id desc limit 50`)
+  return rows.map((r) => ({ ...r, paise: Number(r.paise) }))
+}
+
+const last30Days = sql`started_at > now() - interval '30 days'`
+
+/** Calls of every business over 30 days: states and reasons only, never who was called or what was said. */
+export async function callMonitor() {
+  const states = await db.execute<{ state: string; test: boolean; n: number }>(sql`
+    select state, is_test as test, count(*)::int as n from calls where ${last30Days} group by 1, 2 order by 1, 2`)
+  const reasons = await db.execute<{ reason: string; n: number }>(sql`
+    select coalesce(nullif(state_reason, ''), 'no reason given') as reason, count(*)::int as n from calls
+    where ${last30Days} and state = 'FAILED' group by 1 order by 2 desc limit 20`)
+  const businesses = await db.execute<{ id: number; name: string; calls: number; failed: number }>(sql`
+    select w.id, w.name, count(*)::int as calls, count(*) filter (where c.state = 'FAILED')::int as failed
+    from calls c join workspaces w on w.id = c.workspace_id where c.${last30Days}
+    group by w.id order by 4 desc, 3 desc limit 50`)
+  const recent = await db.execute<{ id: number; business: string; state: string; reason: string | null; seconds: number; test: boolean; at: string }>(sql`
+    select c.id, w.name as business, c.state, c.state_reason as reason, c.duration_sec as seconds, c.is_test as test,
+      to_char(c.started_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as at
+    from calls c join workspaces w on w.id = c.workspace_id
+    where c.state = 'FAILED' order by c.started_at desc limit 50`)
+  return { states: states.rows, reasons: reasons.rows, businesses: businesses.rows, recent: recent.rows }
 }
