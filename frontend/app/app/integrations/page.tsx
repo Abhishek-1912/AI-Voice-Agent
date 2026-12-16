@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { ArrowUpRight, CalendarDays, Mail, MessageSquare, Phone, Table2, Users, Webhook, Zap } from 'lucide-react'
 import { Badge, PageHeader } from '@/components/workspace/primitives'
 import { SoonCard } from '@/components/workspace/soon'
+import { OutgoingHook } from '@/components/workspace/outgoing-hook'
+import { can } from '@/lib/permissions'
 
 const working = [
   { icon: MessageSquare, title: 'WhatsApp messages', body: 'Open WhatsApp with the message written. Your team presses send.', href: '/app/leads', action: 'Open leads' },
@@ -17,17 +19,18 @@ const working = [
 const planned = [
   { icon: Phone, title: 'AI phone calls', body: 'The AI employee answers and makes real phone calls.' },
   { icon: CalendarDays, title: 'Calendar sync', body: 'Appointments appear in your calendar by themselves.' },
-  { icon: Table2, title: 'Google Sheets', body: 'Keep a sheet of calls and leads.' },
-  { icon: Users, title: 'CRM', body: 'Send contacts to the CRM you already use.' },
+  { icon: Table2, title: 'Google Sheets', body: 'A direct link, without Zapier or Make in between.' },
+  { icon: Users, title: 'CRM', body: 'A direct link, without Zapier or Make in between.' },
   { icon: MessageSquare, title: 'Automatic WhatsApp', body: 'Send a message by itself after a call, through WhatsApp Business.' },
 ]
 
 export default async function IntegrationsPage() {
-  const { id } = await requireWorkspace()
+  const { id, role } = await requireWorkspace()
   return (
     <>
       <SameBusiness id={id} />
       <PageHeader title="Integrations" description="Connect the tools your team already uses." />
+      {can(role, 'business.edit') && <OutgoingHook id={id} />}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {working.map((w) => (
           <article key={w.title} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-sm shadow-ink/5">

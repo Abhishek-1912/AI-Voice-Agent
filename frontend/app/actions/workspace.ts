@@ -3,7 +3,7 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { record } from '@/lib/activity'
-import { db } from '@/lib/db'
+import { db, pool } from '@/lib/db'
 import { appointments, calls, leads, workspaces } from '@/lib/db/schema'
 import { leadStages, type LeadStage } from '@/lib/demo-data'
 import { clockTime, weekDays } from '@/lib/hours'
@@ -11,6 +11,9 @@ import { indianMobile, readLeads } from '@/lib/leads-import'
 import { log } from '@/lib/log'
 import { can } from '@/lib/permissions'
 import { rotateWebhookKey } from '@/lib/webhook'
+import { randomBytes } from 'node:crypto'
+import { hookUrlProblem } from '@/lib/hook-address'
+import { allowLocalHooks } from '@/lib/outgoing'
 import { SWITCHED, workspaceFor } from '@/lib/workspace'
 
 export type FormState = { ok: boolean; error?: string; message?: string }
@@ -276,4 +279,42 @@ export async function importLeads(_prev: ImportState, form: FormData): Promise<I
     const message = e instanceof Error && !e.message.startsWith('Failed query') ? e.message : 'Could not read the file'
     return { ok: false, error: message }
   }
+}
+
+export async function saveOutgoingHook(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'business.edit')) return forbidden
+  const url = String(form.get('url') ?? '').trim()
+  if (!url) {
+    const { rowCount } = await pool.query('delete from outgoing_hooks where workspace_id = $1', [workspace.id])
+    if (rowCount) await record(workspace.id, workspace.userId, 'Removed the outgoing web address')
+  } else {
+    const problem = hookUrlProblem(url, allowLocalHooks())
+    if (problem) return { ok: false, error: problem }
+    // The secret stays when only the address changes. The last result belonged to the old address.
+    const { rowCount } = await pool.query(
+      `insert into outgoing_hooks as h (workspace_id, url, secret) values ($1, $2, $3)
+       on conflict (workspace_id) do update set url = excluded.url, last_sent_at = null, last_ok = null, last_note = ''
+       where h.url <> excluded.url`,
+      [workspace.id, url, randomBytes(32).toString('hex')],
+    )
+    if (rowCount) await record(workspace.id, workspace.userId, 'Changed the outgoing web address')
+  }
+  revalidatePath('/app/integrations')
+  return { ok: true, message: url ? 'Saved' : 'Removed' }
+}
+
+export async function testOutgoingHook(_prev: FormState, form: FormData): Promise<FormState> {
+  const workspace = await workspaceFor(form)
+  if (!workspace) return switched
+  if (!can(workspace.role, 'business.edit')) return forbidden
+  // One waiting test at a time, however often the button is pressed.
+  await pool.query(
+    `insert into outgoing_events (workspace_id, event)
+     select workspace_id, 'test' from outgoing_hooks h
+     where workspace_id = $1 and not exists (select 1 from outgoing_events e where e.workspace_id = h.workspace_id and e.event = 'test')`,
+    [workspace.id],
+  )
+  return { ok: true, message: 'Test sent. Reload this page in a few seconds to see the result.' }
 }
