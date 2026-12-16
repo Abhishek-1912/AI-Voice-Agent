@@ -168,9 +168,9 @@ describe('which settings answer a call', { timeout: 200_000 }, () => {
     assert.ok(t.prompts().at(-1).includes('Offer the second version.'))
   })
 
-  test('a call to a lead is not a test, and is told who it is', async () => {
+  test('a browser call to a lead is still a test, and is told who it is', async () => {
     const saved = await run(who, { leadId: lead.id })
-    assert.equal(saved.is_test, false)
+    assert.equal(saved.is_test, true)
     assert.match(t.prompts().at(-1), /You are calling Ravi back about their enquiry on: braces\./)
   })
 

@@ -6,7 +6,7 @@ import { appointments, calls } from '@/lib/db/schema'
 const zone = 'Asia/Kolkata'
 const dayKey = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: zone })
 
-/** One business's calls on each of the last 7 days in India, oldest first. Days without calls are 0. */
+/** One business's real calls on each of the last 7 days in India, oldest first. Test calls are left out. */
 export async function callsByDay(workspaceId: number) {
   const now = Date.now()
   const days = Array.from({ length: 7 }, (_, i) => new Date(now - (6 - i) * 86_400_000))
@@ -14,7 +14,7 @@ export async function callsByDay(workspaceId: number) {
   const rows = await db
     .select({ day, calls: sql<number>`count(*)::int` })
     .from(calls)
-    .where(and(eq(calls.workspaceId, workspaceId), gte(day, dayKey(days[0]))))
+    .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false), gte(day, dayKey(days[0]))))
     .groupBy(sql`1`)
   return days.map((date) => ({
     day: date.toLocaleDateString('en-IN', { weekday: 'short', timeZone: zone }),
@@ -22,15 +22,17 @@ export async function callsByDay(workspaceId: number) {
   }))
 }
 
-/** One business's saved totals. Test calls made in the browser are counted. */
+/** One business's totals for real calls. Test calls are only counted on their own, as `tests`. */
 export async function businessTotals(workspaceId: number) {
+  const real = sql`not ${calls.isTest}`
   const [[call], [appointment]] = await Promise.all([
     db
       .select({
-        calls: sql<number>`count(*)::int`,
-        seconds: sql<number>`coalesce(sum(${calls.durationSec}), 0)::int`,
-        qualified: sql<number>`count(*) filter (where ${calls.qualified})::int`,
-        handoffs: sql<number>`count(*) filter (where ${calls.handoffReason} <> '')::int`,
+        calls: sql<number>`count(*) filter (where ${real})::int`,
+        tests: sql<number>`count(*) filter (where ${calls.isTest})::int`,
+        seconds: sql<number>`coalesce(sum(${calls.durationSec}) filter (where ${real}), 0)::int`,
+        qualified: sql<number>`count(*) filter (where ${real} and ${calls.qualified})::int`,
+        handoffs: sql<number>`count(*) filter (where ${real} and ${calls.handoffReason} <> '')::int`,
       })
       .from(calls)
       .where(eq(calls.workspaceId, workspaceId)),
@@ -39,13 +41,13 @@ export async function businessTotals(workspaceId: number) {
   return { ...call, appointments: appointment.count }
 }
 
-/** What the calls were about and how they went. Only calls the model could read are counted. */
+/** What real calls were about and how they went. Only calls the model could read are counted; test calls are left out. */
 export async function callAnalysis(workspaceId: number) {
   const count = async (column: typeof calls.intent | typeof calls.sentiment | typeof calls.outcomeCode) =>
     db
       .select({ name: sql<string>`${column}`, calls: sql<number>`count(*)::int` })
       .from(calls)
-      .where(and(eq(calls.workspaceId, workspaceId), sql`${column} is not null`))
+      .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false), sql`${column} is not null`))
       .groupBy(column)
       .orderBy(sql`2 desc`, column)
   const [intent, sentiment, result, [score]] = await Promise.all([
@@ -55,7 +57,7 @@ export async function callAnalysis(workspaceId: number) {
     db
       .select({ average: sql<number | null>`round(avg(${calls.qualityScore}))::int`, scored: sql<number>`count(${calls.qualityScore})::int` })
       .from(calls)
-      .where(eq(calls.workspaceId, workspaceId)),
+      .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false))),
   ])
   return { intent, sentiment, result, score }
 }

@@ -180,6 +180,7 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                     />
                   )}
                   <span className="min-w-0 flex-1">
+                    {c.isTest && <span className="block text-xs font-semibold text-primary">TEST MODE</span>}
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium">
                         {c.contact}
@@ -214,11 +215,13 @@ export function CallExplorer({ org, calls, canDelete }: { org: number; calls: Ca
                   </p>
                   <h2 className="text-xl font-semibold">{call.contact}</h2>
                   <p className="text-sm text-muted-foreground">
-                    {call.phone} · {call.direction} · {call.agent}{" "}
+                    {call.phone} · {call.direction}
+                    {call.isTest ? " (TEST MODE)" : ""} · {call.agent}{" "}
                     {call.agentVersion}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {call.isTest && <Badge>TEST MODE</Badge>}
                   {call.qualified && <Badge tone="primary">Qualified</Badge>}
                   <Badge tone={statusTone(call.status)} className="text-sm">
                     {call.outcome}
