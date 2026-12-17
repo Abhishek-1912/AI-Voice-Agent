@@ -23,9 +23,10 @@ export type StartCall = {
   leadId?: number
   /** Set for someone calling in on a business number. 'practice' calls are made from the browser, without a phone company. */
   incoming?: { from: string; practice: boolean }
-  offer: { sdp: unknown }
+  /** The browser's WebRTC offer. Left out when a phone company streams the audio to an address we give it. */
+  offer?: { sdp: unknown }
 }
-export type Started = { ok: true; callId: number; sdp: string; type: string } | { ok: false; status: number; error: string }
+export type Started = { ok: true; callId: number; sdp: string; type: string; url?: string } | { ok: false; status: number; error: string }
 
 const refused = (status: number, error: string): Started => ({ ok: false, status, error })
 
@@ -120,11 +121,10 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
   if (!created.ok) return refused(429, created.error)
   const { call, limits } = created
 
-  const response = await voice('/live/offer', {
+  const response = await voice(input.offer ? '/live/offer' : '/live/phone', {
     method: 'POST',
     body: {
-      sdp: input.offer.sdp,
-      type: 'offer',
+      ...(input.offer && { sdp: input.offer.sdp, type: 'offer' }),
       sessionId: call.sessionId,
       workspaceId,
       callId: call.id,
@@ -159,5 +159,5 @@ export async function startAgentCall(input: StartCall): Promise<Started> {
     .update(calls)
     .set({ state: 'RINGING', status: statusFor('RINGING') })
     .where(and(eq(calls.id, call.id), eq(calls.state, 'CREATED')))
-  return { ok: true, callId: call.id, sdp: answer.sdp, type: answer.type }
+  return { ok: true, callId: call.id, sdp: answer.sdp ?? '', type: answer.type ?? '', url: answer.url }
 }

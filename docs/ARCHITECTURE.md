@@ -31,6 +31,9 @@ flowchart LR
 6. The job books the appointment, asks for the summary and notes the lead. It is retried if it fails.
 7. The recording is uploaded to storage.
 
+A phone call differs only in how the audio travels: Plivo asks the website, which records the call as above and
+answers with a one-time WebSocket address on the voice service. See `PLIVO.md`.
+
 ## When something fails
 
 | Failure | What happens |

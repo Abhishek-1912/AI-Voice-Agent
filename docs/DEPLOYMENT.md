@@ -196,6 +196,7 @@ Enterprise limits are set.
 | `RETENTION_DAYS` | both | no, 90 | how long recordings and words are kept |
 | `S3_*`, `SIGNED_URL_SECONDS`, `KEEP_LOCAL_RECORDINGS` | voice | no | object storage |
 | `ICE_STUN_URLS`, `TURN_URLS`, `TURN_SECRET` | voice | before customers | reaching callers across networks |
+| `PLIVO_AUTH_TOKEN`, `PLIVO_STREAM_URL` | both / voice | for phone calls | incoming calls, see `PLIVO.md` |
 | `JOBS`, `JOBS_CONCURRENCY`, `JOB_MAX_ATTEMPTS`, `JOB_RETRY_SECONDS` | website | no; 3, 8 and 10 | background jobs |
 | `OWNER_USER_ID` | website | no | who may see the owner page |
 | `LOG_LEVEL` | voice | no, `INFO` | `DEBUG` logs what callers say: never in production |
