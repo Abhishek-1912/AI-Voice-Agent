@@ -7,15 +7,21 @@ import { cn } from '@/lib/utils'
 const links = [
   ['/admin', 'Overview'],
   ['/admin/businesses', 'Businesses'],
-  ['/admin/payments', 'Payments'],
+  ['/admin/users', 'Users'],
+  ['/admin/calls', 'Calls'],
+  ['/admin/usage', 'AI usage'],
+  ['/admin/payments', 'Billing'],
   ['/admin/numbers', 'Phone numbers'],
   ['/admin/demos', 'Demo requests'],
+  ['/admin/health', 'System health'],
+  ['/admin/settings', 'Settings'],
+  ['/admin/audit', 'Audit log'],
 ] as const
 
 export function AdminNav() {
   const pathname = usePathname()
   return (
-    <nav aria-label="Owner dashboard" className="flex gap-1.5 overflow-x-auto">
+    <nav aria-label="Owner dashboard" className="flex flex-wrap gap-1.5">
       {links.map(([href, label]) => {
         const active = href === '/admin' ? pathname === href : pathname.startsWith(href)
         return (

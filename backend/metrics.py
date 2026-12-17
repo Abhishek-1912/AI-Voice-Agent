@@ -5,7 +5,7 @@ Times and counts only, never anything that was said.
 import time
 
 from pipecat.frames.frames import BotStartedSpeakingFrame, MetricsFrame, UserStoppedSpeakingFrame
-from pipecat.metrics.metrics import TTFBMetricsData
+from pipecat.metrics.metrics import LLMUsageMetricsData, TTFBMetricsData, TTSUsageMetricsData
 from pipecat.processors.frame_processor import FrameProcessor
 
 
@@ -13,6 +13,12 @@ class CallMetrics:
     def __init__(self):
         self.steps = {}
         self.spoke = False
+        # What the providers charge by. Speech to text is charged by the call's length, which is known anyway.
+        self.usage = {"llmIn": 0, "llmOut": 0, "ttsCharacters": 0}
+
+    def add_usage(self, llm_in=0, llm_out=0, tts_characters=0):
+        for key, amount in (("llmIn", llm_in), ("llmOut", llm_out), ("ttsCharacters", tts_characters)):
+            self.usage[key] += max(int(amount or 0), 0)
 
     def add(self, step, seconds):
         if 0 < seconds < 60:
@@ -39,6 +45,10 @@ class Measure(FrameProcessor):
             for item in frame.data:
                 if isinstance(item, TTFBMetricsData) and item.processor in self.steps:
                     self.metrics.add(self.steps[item.processor], item.value)
+                elif isinstance(item, LLMUsageMetricsData):
+                    self.metrics.add_usage(llm_in=item.value.prompt_tokens, llm_out=item.value.completion_tokens)
+                elif isinstance(item, TTSUsageMetricsData):
+                    self.metrics.add_usage(tts_characters=item.value)
         elif isinstance(frame, UserStoppedSpeakingFrame):
             self.asked = time.monotonic()
         elif isinstance(frame, BotStartedSpeakingFrame):

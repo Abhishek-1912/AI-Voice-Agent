@@ -9,6 +9,12 @@ import { workspaces } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { can } from '@/lib/permissions'
 import { requireWorkspace } from '@/lib/workspace'
+import { addMoney } from '@/app/actions/top-up'
+import { Button } from '@/components/ui/button'
+import { ActionForm } from '@/components/workspace/action-form'
+import { Field } from '@/components/workspace/form-fields'
+import { OrgField } from '@/components/workspace/org-field'
+import { payments } from '@/lib/gateway'
 import { SameBusiness } from '@/components/workspace/same-business'
 
 const monthName = (month: string) =>
@@ -26,7 +32,8 @@ export default async function BillingPage() {
     historyOf(workspace.id, 30),
     db.select({ price: workspaces.pricePaisePerMinute }).from(workspaces).where(eq(workspaces.id, workspace.id)),
   ])
-  const price = priceFor(own?.price ?? null)
+  const price = await priceFor(own?.price ?? null)
+  const paying = payments()
   const current = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
   const now = months.find((m) => m.month === current) ?? { calls: 0, seconds: 0 }
 
@@ -49,7 +56,7 @@ export default async function BillingPage() {
   return (
     <>
       <SameBusiness id={workspace.id} />
-      <PageHeader title="Billing" description="Your wallet, and the minutes your AI employees used. Online payment is not built yet: to add money, contact us." />
+      <PageHeader title="Billing" description={`Your wallet, and the minutes your AI employees used.${paying ? '' : ' Online payment is not switched on: to add money, contact us.'}`} />
       <Panel title="Wallet">
         <p className="px-5 pt-5 text-4xl font-semibold">{rupees(balance)}</p>
         <p className="px-5 pb-5 text-sm text-muted-foreground">
@@ -57,6 +64,21 @@ export default async function BillingPage() {
           {price > 0 && balance <= 0 && 'Your balance is used up, so new calls are refused until money is added.'}
         </p>
       </Panel>
+      {paying && (
+        <Panel title={paying === 'test' ? 'Add money (TEST MODE)' : 'Add money'}>
+          <ActionForm action={addMoney} className="flex flex-wrap items-end gap-3 p-5">
+            <OrgField id={workspace.id} />
+            <Field label="Amount in rupees (100 or more)" name="amount" inputMode="decimal" required className="w-56" />
+            <Button type="submit" size="lg">
+              Go to payment
+            </Button>
+          </ActionForm>
+          <p className="px-5 pb-5 text-sm text-muted-foreground">
+            {paying === 'test' ? 'TEST MODE: use Razorpay’s test cards. No real money moves. ' : ''}
+            The money appears here after Razorpay confirms it, usually within a minute.
+          </p>
+        </Panel>
+      )}
       <WalletHistory rows={history} />
       <Panel title={`This month: ${monthName(current)}`}>
         <p className="px-5 pt-5 text-4xl font-semibold">{minutes(now.seconds)} min</p>

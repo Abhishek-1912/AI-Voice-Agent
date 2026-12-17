@@ -108,6 +108,10 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_OUTBOX: ${MAIL_OUTBOX:-}
       OWNER_USER_ID: ${OWNER_USER_ID:-}
+      PAYMENTS: ${PAYMENTS:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
       # Calls at once on these servers, for all businesses together. The voice service has the same setting.
       TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}

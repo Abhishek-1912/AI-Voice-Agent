@@ -163,7 +163,7 @@ async def run_call(connection, call, spec, business, context, max_seconds, trans
         Pipeline(
             [transport.input(), stt, user, Guard(language, call, spec), llm, Saying(call), tts, measure, transport.output(), recorder, assistant]
         ),
-        params=PipelineParams(enable_metrics=True),
+        params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         idle_timeout_secs=120,
     )
     call["worker"] = worker

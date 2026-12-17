@@ -10,7 +10,7 @@ import { isProductOwner } from '@/lib/product-owner'
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth.api.getSession({ headers: await headers() })
   const id = Number((await params).id)
-  if (!session || !isProductOwner(session.user.id) || !Number.isInteger(id)) return fail('Not found', 404)
+  if (!session || !isProductOwner(session.user.id) || !session.user.twoFactorEnabled || !Number.isInteger(id)) return fail('Not found', 404)
   const removed = await db.delete(demoRequests).where(eq(demoRequests.id, id)).returning({ id: demoRequests.id })
   return removed.length ? Response.json({ deleted: true }) : fail('Not found', 404)
 }
