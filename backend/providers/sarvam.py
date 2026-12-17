@@ -38,9 +38,12 @@ class Sarvam:
 
 
 class SarvamSTT(Sarvam, STTProvider):
+    @property
+    def model(self):
+        return read_env("SARVAM_STT_MODEL") or "saaras:v4"
+
     def service(self, language):
-        model = read_env("SARVAM_STT_MODEL") or "saaras:v4"
-        return SarvamSTTService(api_key=api_key(), settings=SarvamSTTService.Settings(model=model, language=LANGUAGES[language]))
+        return SarvamSTTService(api_key=api_key(), settings=SarvamSTTService.Settings(model=self.model, language=LANGUAGES[language]))
 
 
 class SarvamTTS(Sarvam, TTSProvider):

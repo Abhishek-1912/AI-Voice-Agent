@@ -21,7 +21,7 @@ after(() => t.stop())
 async function becomeProductOwner(who) {
   await t.db.query(`update "user" set email = 'moving-' || email where id = $1`, [who.userId])
   await t.db.query(
-    `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text))).* from "user" u where id = $1`,
+    `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text, 'twoFactorEnabled', true))).* from "user" u where id = $1`,
     [who.userId, who.email],
   )
   for (const table of ['account', 'session']) await t.db.query(`update "${table}" set "userId" = 'product-owner' where "userId" = $1`, [who.userId])
@@ -58,26 +58,26 @@ describe('owner dashboard', { timeout: 300_000 }, () => {
 
   test('the owner can change a plan; a forged request from a business cannot', async () => {
     const form = await formWith(`/admin/businesses/${a.id}`, owner, 'name="plan"')
-    await t.submit(form, a, { plan: 'enterprise' })
+    await t.submit(form, a, { plan: 'enterprise', reason: 'x' })
     assert.equal((await business()).plan, 'free')
-    await t.submit(form, owner, { plan: 'growth' })
+    await t.submit(form, owner, { plan: 'growth', reason: 'x' })
     assert.equal((await business()).plan, 'growth')
-    await t.submit(form, owner, { plan: 'platinum' })
+    await t.submit(form, owner, { plan: 'platinum', reason: 'x' })
     assert.equal((await business()).plan, 'growth')
   })
 
   test('a blocked business cannot start a call until it is unblocked', async () => {
-    const block = await formWith(`/admin/businesses/${a.id}`, owner, 'Block this business')
-    await t.submit(block, a)
+    const block = await formWith(`/admin/businesses/${a.id}`, owner, 'Suspend this business')
+    await t.submit(block, a, { reason: 'x' })
     assert.equal((await business()).blocked_at, null)
-    await t.submit(block, owner)
+    await t.submit(block, owner, { reason: 'x' })
     assert.ok((await business()).blocked_at)
 
     const refused = await createCall()
     assert.match(JSON.stringify(refused.json), /Calls are paused/)
     assert.match((await t.request('/app', { cookie: a.cookie })).text, /Calls are paused/)
 
-    await t.submit(await formWith(`/admin/businesses/${a.id}`, owner, 'Unblock this business'), owner)
+    await t.submit(await formWith(`/admin/businesses/${a.id}`, owner, 'Reactivate this business'), owner, { reason: 'x' })
     assert.equal((await business()).blocked_at, null)
     assert.doesNotMatch(JSON.stringify((await createCall()).json), /Calls are paused/)
   })
@@ -97,9 +97,9 @@ describe('owner dashboard', { timeout: 300_000 }, () => {
     assert.ok((await t.request('/admin', { cookie: owner.cookie })).text.includes('₹1,500.50'))
 
     const cancel = await formWith('/admin/payments', owner, 'Cancel payment')
-    await t.submit(cancel, a)
+    await t.submit(cancel, a, { reason: 'x' })
     assert.equal((await payments())[0].voided_at, null)
-    await t.submit(cancel, owner)
+    await t.submit(cancel, owner, { reason: 'x' })
     assert.ok((await payments())[0].voided_at)
     assert.ok(!(await t.request('/admin', { cookie: owner.cookie })).text.includes('₹1,500.50'))
 
