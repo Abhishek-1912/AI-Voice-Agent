@@ -47,7 +47,7 @@ describe('upgrading an old database', () => {
   after(drop)
 
   test('keeps data, verifies existing accounts, makes owners members and runs only once', async () => {
-    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql[\s\S]*Applied 010_knowledge\.sql[\s\S]*Applied 011_skills\.sql[\s\S]*Applied 012_testing\.sql[\s\S]*Applied 013_alerts\.sql[\s\S]*Applied 014_activity\.sql[\s\S]*Applied 015_admin\.sql[\s\S]*Applied 016_wallet\.sql[\s\S]*Applied 017_workflows\.sql[\s\S]*Applied 018_phone_numbers\.sql[\s\S]*Applied 019_low_balance\.sql[\s\S]*Applied 020_outgoing_webhooks\.sql[\s\S]*Applied 021_consent\.sql[\s\S]*Applied 022_suppression\.sql[\s\S]*Applied 023_calling_rules\.sql[\s\S]*Applied 024_calendar_link\.sql[\s\S]*Applied 025_lead_care\.sql[\s\S]*Applied 026_call_results\.sql[\s\S]*Applied 027_call_analysis\.sql[\s\S]*Applied 028_campaigns\.sql/)
+    assert.match(migrate('up'), /Applied 001_sprint0_safety\.sql[\s\S]*Applied 002_organizations\.sql[\s\S]*Applied 003_integrity\.sql[\s\S]*Applied 004_deletion\.sql[\s\S]*Applied 005_voice_infrastructure\.sql[\s\S]*Applied 006_plans\.sql[\s\S]*Applied 007_invitation_sends\.sql[\s\S]*Applied 008_hardening\.sql[\s\S]*Applied 009_agents\.sql[\s\S]*Applied 010_knowledge\.sql[\s\S]*Applied 011_skills\.sql[\s\S]*Applied 012_testing\.sql[\s\S]*Applied 013_alerts\.sql[\s\S]*Applied 014_activity\.sql[\s\S]*Applied 015_admin\.sql[\s\S]*Applied 016_wallet\.sql[\s\S]*Applied 017_workflows\.sql[\s\S]*Applied 018_phone_numbers\.sql[\s\S]*Applied 019_low_balance\.sql[\s\S]*Applied 020_outgoing_webhooks\.sql[\s\S]*Applied 021_consent\.sql[\s\S]*Applied 022_suppression\.sql[\s\S]*Applied 023_calling_rules\.sql[\s\S]*Applied 024_calendar_link\.sql[\s\S]*Applied 025_lead_care\.sql[\s\S]*Applied 026_call_results\.sql[\s\S]*Applied 027_call_analysis\.sql[\s\S]*Applied 028_campaigns\.sql[\s\S]*Applied 034_whatsapp\.sql[\s\S]*Applied 035_crm\.sql/)
     assert.deepEqual(await rows('select "emailVerified" from "user"'), [{ emailVerified: true }])
     assert.deepEqual((await rows('select state from calls order by id')).map((r) => r.state), ['COMPLETED', null])
     assert.deepEqual((await rows('select seconds from usage_events')).map((r) => r.seconds), [40])
@@ -69,6 +69,8 @@ describe('upgrading an old database', () => {
 
   test('rollback needs --yes, keeps customer rows and can be applied again', async () => {
     assert.throws(() => migrate('down'), /--yes/)
+    assert.match(migrate('down', '--yes'), /Rolled back 035_crm\.sql/)
+    assert.match(migrate('down', '--yes'), /Rolled back 034_whatsapp\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 028_campaigns\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 027_call_analysis\.sql/)
     assert.match(migrate('down', '--yes'), /Rolled back 026_call_results\.sql/)
