@@ -77,3 +77,17 @@ class ProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Status(unittest.TestCase):
+    def test_names_the_model_and_whether_a_key_is_set_without_showing_it(self):
+        with mock.patch.dict(os.environ, {"SARVAM_API_KEY": "sk-secret-value"}):
+            listed = providers.status()
+        self.assertEqual([p["kind"] for p in listed], ["stt", "llm", "tts", "telephony"])
+        self.assertEqual(listed[0], {"kind": "stt", "name": "sarvam", "model": "saaras:v4", "configured": True})
+        self.assertEqual(listed[3], {"kind": "telephony", "name": "", "model": "", "configured": False})
+        self.assertNotIn("sk-secret-value", str(listed))
+
+    def test_says_when_the_key_is_missing(self):
+        with mock.patch.dict(os.environ, {"SARVAM_API_KEY": ""}):
+            self.assertFalse(providers.status()[0]["configured"])

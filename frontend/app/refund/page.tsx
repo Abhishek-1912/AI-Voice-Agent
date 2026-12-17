@@ -1,13 +1,11 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
-import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
+import { publicPrices } from '@/lib/public-prices'
 
 export const metadata: Metadata = { title: 'Refund policy — UpliftCalls' }
 
-const credit = rupees(WELCOME_PAISE)
-const price = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
 
-const sections = [
+const sectionsFor = (credit: string, price: string) => [
   {
     heading: 'Today',
     body: `A new business gets ${credit} of free calling credit, and calls use the wallet at ${price} a minute. Free credit is not paid money and is not refunded. The rules below apply to money you add.`,
@@ -30,6 +28,8 @@ const sections = [
   },
 ]
 
-export default function RefundPage() {
+export default async function RefundPage() {
+  const { credit, price } = await publicPrices()
+  const sections = sectionsFor(credit, price)
   return <LegalPage title="Refund policy" sections={sections} />
 }

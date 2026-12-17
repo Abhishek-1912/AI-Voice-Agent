@@ -43,3 +43,20 @@ def problems(languages):
         if missing:
             found.append(f"{kind} provider {provider.name} does not speak {', '.join(missing)}")
     return found
+
+
+def status():
+    """For the platform owner: which provider and model does each job, and whether it is set up. No keys."""
+    listed = []
+    for kind in REGISTRY:
+        try:
+            provider = load(kind)
+        except ValueError:
+            provider = None
+        listed.append({
+            "kind": kind,
+            "name": provider.name if provider else "",
+            "model": getattr(provider, "model", "") if provider else "",
+            "configured": bool(provider) and not provider.problems(),
+        })
+    return listed

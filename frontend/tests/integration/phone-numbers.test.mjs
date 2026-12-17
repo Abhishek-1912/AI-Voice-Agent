@@ -15,7 +15,7 @@ before(
     owner = await t.person('boss')
     await t.db.query(`update "user" set email = 'moving-' || email where id = $1`, [owner.userId])
     await t.db.query(
-      `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text))).* from "user" u where id = $1`,
+      `insert into "user" select (jsonb_populate_record(u, jsonb_build_object('id', 'product-owner', 'email', $2::text, 'twoFactorEnabled', true))).* from "user" u where id = $1`,
       [owner.userId, owner.email],
     )
     for (const table of ['account', 'session']) await t.db.query(`update "${table}" set "userId" = 'product-owner' where "userId" = $1`, [owner.userId])

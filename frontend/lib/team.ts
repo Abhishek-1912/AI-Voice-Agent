@@ -82,6 +82,8 @@ export async function invite(actor: Actor, address: string, role: string): Promi
   if (!(await mayEmail(actor, email))) return { ok: false, error: 'Too many invitations were sent today. Try again tomorrow.' }
 
   const token = randomBytes(32).toString('base64url')
+  const [suspended] = await db.select({ at: workspaces.blockedAt }).from(workspaces).where(eq(workspaces.id, actor.id))
+  if (suspended?.at) return { ok: false, error: 'Invitations are paused for your business. Please contact support.' }
   const tooMany = await db.transaction(async (tx) => {
     // A new invitation to the same address replaces the old one.
     await tx.delete(invitations).where(and(eq(invitations.workspaceId, actor.id), eq(invitations.email, email), isNull(invitations.acceptedAt)))

@@ -7,6 +7,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
+import providers
 from config import TLS, read_env, service_secret
 from journal import Journal
 from logs import event
@@ -102,6 +103,8 @@ def checkpoint(call):
         "slot": call["slot"].isoformat() if call["slot"] else None, "ended": call["done"],
         "handoff": call.get("handoff", ""), "handoffAt": call.get("handoffAt"),
         "metrics": call["metrics"].summary() if call.get("metrics") else {},
+        "usage": call["metrics"].usage if call.get("metrics") else {},
+        "providers": {p["kind"]: f'{p["name"]} {p["model"]}'.strip() for p in providers.status() if p["name"]},
     })
     news.set()
 

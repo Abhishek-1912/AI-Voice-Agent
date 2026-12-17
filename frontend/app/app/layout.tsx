@@ -26,7 +26,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs text-amber-900 md:px-8 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            Early version — real phone calls, campaigns and payments are not built yet.
+            Early version — real phone calls and payments are not built yet. Campaigns run in TEST MODE.
           </p>
           {workspace.blocked && (
             <p role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-center text-sm text-destructive md:px-8">
