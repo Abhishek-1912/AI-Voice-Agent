@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { connection } from 'next/server'
 import { leadCare } from '@/app/actions/lead-care'
+import { sendWhatsApp } from '@/app/actions/whatsapp'
 import { TextArea } from '@/components/agents/text-area'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
@@ -12,6 +13,7 @@ import { SameBusiness } from '@/components/workspace/same-business'
 import { TaskList } from '@/components/workspace/task-list'
 import { pool } from '@/lib/db'
 import { openTasks, timeline } from '@/lib/lead-care'
+import { history, listTemplates } from '@/lib/whatsapp'
 import { requireWorkspace } from '@/lib/workspace'
 
 const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
@@ -27,7 +29,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   )
   const lead = rows[0]
   if (!lead) notFound()
-  const [events, tasks] = await Promise.all([timeline(pool, org, leadId), openTasks(pool, org)])
+  const [events, tasks, templates, messages] = await Promise.all([timeline(pool, org, leadId), openTasks(pool, org), listTemplates(pool, org), history(pool, org, leadId)])
 
   const hidden = (what: string) => (
     <>
@@ -85,6 +87,46 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             </Button>
           </div>
         </ActionForm>
+      </Panel>
+      <Panel title="WhatsApp (TEST MODE)">
+        {templates.length === 0 ? (
+          <p className="p-5 text-sm text-muted-foreground">
+            Make a template on the{' '}
+            <Link href="/app/whatsapp" className="text-primary hover:underline">
+              WhatsApp page
+            </Link>{' '}
+            first.
+          </p>
+        ) : (
+          <ActionForm action={sendWhatsApp} className="flex flex-wrap items-end gap-3 p-5">
+            <OrgField id={org} />
+            <input type="hidden" name="leadId" value={leadId} />
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground">Template</span>
+              <select name="templateId" className="h-10 rounded-lg border border-input bg-card px-3 text-sm">
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit">Write message</Button>
+            <p className="w-full text-xs text-muted-foreground">Nothing is sent: WhatsApp is not connected yet. The message is only kept here.</p>
+          </ActionForm>
+        )}
+        <ul className="divide-y divide-border border-t border-border">
+          {messages.map((m) => (
+            <li key={m.id} className="flex flex-col gap-1 p-5 text-sm">
+              <span className="whitespace-pre-wrap break-words">{m.body}</span>
+              <span className="text-xs text-muted-foreground">
+                {m.status === 'Test' ? 'Test, not sent' : m.status} · {when.format(m.at)}
+                {m.who ? ` · ${m.who}` : ''}
+              </span>
+            </li>
+          ))}
+          {!messages.length && <li className="p-5 text-sm text-muted-foreground">No messages yet.</li>}
+        </ul>
       </Panel>
       <Panel title="History">
         <ActionForm action={leadCare} clearWhenSaved className="grid gap-4 p-5">
