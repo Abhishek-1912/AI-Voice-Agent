@@ -1,0 +1,27 @@
+# Use a Supabase database instead of the one on this server. Put its address in secrets/database_url
+# (the session pooler, port 5432, ending in ?sslmode=require) and its certificate in secrets/database_ca.crt.
+# Then: docker compose -f docker-compose.yml -f docker-compose.supabase.yml up -d --build
+# See docs/SUPABASE.md. The local database does not start, and nothing waits for it.
+x-hosted-database: &hosted
+  DATABASE_CA_FILE: /run/secrets/database_ca
+  # psql and pg_dump (the backup) trust the same certificate.
+  PGSSLROOTCERT: /run/secrets/database_ca
+
+services:
+  db:
+    profiles: ['local-database']
+  migrate:
+    environment: *hosted
+    secrets: [database_url, database_ca]
+    depends_on: !reset {}
+  app:
+    environment: *hosted
+    secrets: [database_url, database_ca, better_auth_secret, voice_service_secret]
+  db-backup:
+    # Supabase runs a newer PostgreSQL than the local database; pg_dump must not be older than the server.
+    image: postgres:17-alpine
+    environment: *hosted
+    secrets: [database_url, database_ca]
+
+secrets:
+  database_ca: { file: ./secrets/database_ca.crt }

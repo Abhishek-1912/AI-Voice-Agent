@@ -177,7 +177,8 @@ Enterprise limits are set.
 
 | Name | Used by | Needed | Meaning |
 |---|---|---|---|
-| `DATABASE_URL` | website, migrations | yes | PostgreSQL address |
+| `DATABASE_URL` | website, migrations | yes | PostgreSQL address. For Supabase see docs/SUPABASE.md |
+| `DATABASE_CA_FILE` | website, migrations | no | Certificate file of a hosted database (Supabase) |
 | `BETTER_AUTH_SECRET` | website | yes, 32+ characters | signs sessions |
 | `BETTER_AUTH_URL` | website | yes | public address of the website |
 | `VOICE_SERVICE_SECRET` | both | yes, 16+ characters | lets the two services trust each other |

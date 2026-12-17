@@ -1,5 +1,6 @@
 // Pure apart from reading secret files, so tests and instrumentation can load it early.
 import { readFileSync } from 'node:fs'
+import { hostedDatabaseProblem } from '../db/connection.mjs'
 
 const SECRETS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'VOICE_SERVICE_SECRET', 'RESEND_API_KEY']
 
@@ -25,6 +26,8 @@ const isUrl = (value: string | undefined, protocols: string[]) => {
 export function envProblems(env: Env, production: boolean) {
   const problems: string[] = []
   if (!isUrl(env.DATABASE_URL, ['postgres:', 'postgresql:'])) problems.push('DATABASE_URL must be a postgresql:// address')
+  const hosted = hostedDatabaseProblem(env.DATABASE_URL ?? '')
+  if (hosted) problems.push(hosted)
   if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32) problems.push('BETTER_AUTH_SECRET must be at least 32 characters')
   if (!isUrl(env.BETTER_AUTH_URL, ['http:', 'https:'])) problems.push('BETTER_AUTH_URL must be the address of this website')
   if (!env.VOICE_SERVICE_SECRET || env.VOICE_SERVICE_SECRET.length < 16) problems.push('VOICE_SERVICE_SECRET must be at least 16 characters')
