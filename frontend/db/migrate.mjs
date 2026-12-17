@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import pg from 'pg'
+import { connectionConfig } from './connection.mjs'
 
 const folder = new URL('./migrations/', import.meta.url)
 const files = readdirSync(folder).filter((f) => f.endsWith('.sql') && !f.endsWith('.down.sql')).sort()
@@ -15,11 +16,8 @@ const downFile = (name) => name.replace(/\.sql$/, '.down.sql')
 const [command = 'up', ...args] = process.argv.slice(2)
 const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 
-// DATABASE_URL_FILE lets the address, with its password, come from a mounted secret.
-const connectionString = process.env.DATABASE_URL_FILE ? readFileSync(process.env.DATABASE_URL_FILE, 'utf8').trim() : process.env.DATABASE_URL
-if (!connectionString) throw new Error('DATABASE_URL is not set')
-
-const client = new pg.Client({ connectionString })
+// DATABASE_URL_FILE lets the address, with its password, come from a mounted secret. DATABASE_CA_FILE names a hosted database's certificate.
+const client = new pg.Client(connectionConfig())
 await client.connect()
 
 async function transaction(work) {

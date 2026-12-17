@@ -1,10 +1,8 @@
 // Puts failed background jobs back in the queue. Run: pnpm jobs:retry
 import pg from 'pg'
-import { readFileSync } from 'node:fs'
+import { connectionConfig } from '../db/connection.mjs'
 
-const url = process.env.DATABASE_URL || (process.env.DATABASE_URL_FILE && readFileSync(process.env.DATABASE_URL_FILE, 'utf8').trim())
-if (!url) throw new Error('DATABASE_URL is not set')
-const db = new pg.Client({ connectionString: url })
+const db = new pg.Client(connectionConfig())
 await db.connect()
 await db.query('begin')
 await db.query(`update calls set processing = 'pending' where id in (select call_id from jobs where status = 'failed' and kind = 'post_call')`)
