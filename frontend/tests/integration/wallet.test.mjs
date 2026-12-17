@@ -96,6 +96,8 @@ describe('rupee wallet', { timeout: 300_000 }, () => {
     assert.equal(await balance(a), 10000 - 900)
     const charges = (await entries(a)).filter((r) => r.kind === 'call')
     assert.deepEqual(charges.map((r) => [r.ref, r.amount_paise]), [[row.session_id, -900]])
+    // The call itself shows what it cost, in rupees.
+    assert.equal(Number((await t.one(`select cost from calls where id = $1`, [row.id])).cost), 9)
   })
 
   test('a guess about a lost call is charged, and the real report then corrects the charge upwards', async () => {
@@ -106,6 +108,7 @@ describe('rupee wallet', { timeout: 300_000 }, () => {
     await t.report(t.endedEvent(a, row, { seconds: 90 }))
     assert.equal(await balance(a), 10000 - 900)
     assert.equal((await entries(a)).filter((r) => r.kind === 'call' && r.ref === row.session_id).length, 1)
+    assert.equal(Number((await t.one(`select cost from calls where id = $1`, [row.id])).cost), 9)
   })
 
   test('a call that never connected costs nothing', async () => {

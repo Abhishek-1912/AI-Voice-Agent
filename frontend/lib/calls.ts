@@ -228,6 +228,8 @@ export async function applyVoiceEvent(event: VoiceEvent): Promise<number> {
         .insert(walletEntries)
         .values({ workspaceId: event.workspaceId, amountPaise: -cost, kind: 'call', ref: event.sessionId })
         .onConflictDoUpdate({ target: [walletEntries.kind, walletEntries.ref], set: { amountPaise: sql`least(${walletEntries.amountPaise}, excluded.amount_paise)` } })
+    // The call shows what it cost, in rupees. A later report that says it was longer only raises it.
+    if (saved.length && cost > 0) await tx.update(calls).set({ cost: sql`greatest(${calls.cost}, ${cost / 100})` }).where(eq(calls.id, call.id))
     // Each time the balance falls low, the owners are told once. A healthy balance (a top-up) lets it tell again.
     const price = pricePerMinute(business?.price ?? null, env)
     if (saved.length && connected && !practice && price > 0 && !business?.deleting) {
