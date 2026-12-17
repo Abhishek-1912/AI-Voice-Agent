@@ -27,6 +27,10 @@ export const workspaces = pgTable('workspaces', {
   callToMin: integer('call_to_min').notNull().default(1140),
   callsPerDay: integer('calls_per_day').notNull().default(1),
   callsPerWeek: integer('calls_per_week').notNull().default(3),
+  callClosedDays: integer('call_closed_days').notNull().default(0),
+  callHolidays: text('call_holidays').array().notNull().default(sql`'{}'`),
+  // The AI employee who answers new enquiry-link leads in TEST MODE; null when switched off (lib/instant-leads.ts).
+  instantAgentId: integer('instant_agent_id'),
   emailAlerts: boolean('email_alerts').notNull().default(true),
   lowBalanceMailed: boolean('low_balance_mailed').notNull().default(false),
   reminderHours: integer('reminder_hours'),

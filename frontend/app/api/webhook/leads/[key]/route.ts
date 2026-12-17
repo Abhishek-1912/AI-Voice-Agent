@@ -3,7 +3,9 @@ import { addLeads, type NewLead } from '@/lib/consent'
 import { todayInIndia, WORDING_MAX } from '@/lib/consent-rules'
 import { db, pool } from '@/lib/db'
 import { leads, workspaces } from '@/lib/db/schema'
+import { queueNewLeads } from '@/lib/instant-leads'
 import { indianMobile } from '@/lib/leads-import'
+import { log } from '@/lib/log'
 
 const reply = (body: object, status: number) => Response.json(body, { status })
 
@@ -50,6 +52,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const added = await addLeads(pool, { workspaceId: workspace.id, userId: null, role: 'member' }, [row], 'webhook')
 
   if (!added.length) return reply({ added: false, reason: 'This number is already a lead' }, 200)
+  // TEST MODE: a business that turned on "call new leads right away" gets the lead queued. A failure here never loses the lead.
+  await queueNewLeads(pool, workspace.id, added).catch((error) => log('error', 'instant_leads.not_queued', { workspaceId: workspace.id, reason: (error as Error).name }))
   const note = saidYes && !wording ? { note: 'Saved without consent. Also send consent_text: the words the person agreed to.' } : {}
   return reply({ added: true, ...note }, 201)
 }

@@ -39,13 +39,13 @@ const publish = (id, note = '') => send(id, 'basics', 'name="note"', { note })
 describe('creating and listing', { timeout: 120_000 }, () => {
   test('each template makes a draft with its own instructions, in the chosen language', async () => {
     const seen = new Set()
-    for (const template of ['general', 'clinic', 'school', 'realestate']) {
+    for (const template of ['general', 'clinic', 'school', 'realestate', 'jewellery', 'vehicles', 'salon', 'restaurant', 'fitness']) {
       const row = await agent(await create(template, `From ${template}`))
       assert.deepEqual([row.status, row.draft.role, row.draft.language, row.published_version_id], ['draft', 'Receptionist', 'English', null])
       assert.match(row.draft.greeting, /^[\x20-\x7e]+$/) // English words for an English caller
       seen.add(row.draft.instructions)
     }
-    assert.equal(seen.size, 4)
+    assert.equal(seen.size, 9)
   })
 
   test('the list shows name, status and recent calls, and hides archived ones', async () => {

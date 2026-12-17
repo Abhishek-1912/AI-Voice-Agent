@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test'
 import pg from 'pg'
 import * as campaigns from '../../lib/campaigns.ts'
 import * as consent from '../../lib/consent.ts'
+import * as outbound from '../../lib/outbound.ts'
 import * as dnc from '../../lib/suppression.ts'
 import { start } from './harness.mjs'
 
@@ -232,5 +233,86 @@ describe('the pages', { timeout: 120_000 }, () => {
     const other = await business('peek')
     const id = await make(who, [await add(who.actor)])
     assert.equal((await t.request(`/app/campaigns/${id}`, { cookie: other.cookie })).status, 404)
+  })
+})
+
+describe('calls at once, calling days and holidays', { timeout: 120_000 }, () => {
+  const leadsFor = async (who, count) => Promise.all(Array.from({ length: count }, () => add(who.actor)))
+
+  test('a campaign makes as many calls at a time as it was set to, and one by default', async () => {
+    await stopAll() // so that only this test's campaign is running
+    const who = await business('atonce')
+    const id = await running(who, await leadsFor(who, 5), { atOnce: 3 })
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 3)
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 2)
+    assert.equal((await read(who, id)).status, 'Completed')
+    assert.equal((await read(who, id)).atOnce, 3)
+
+    const slow = await running(who, await leadsFor(who, 3))
+    assert.equal((await read(who, slow)).atOnce, 1)
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 1)
+    await stopAll()
+  })
+
+  test('calls at once must be a whole number from 1 to 5', async () => {
+    const who = await business('atonce-limits')
+    const [lead] = await leadsFor(who, 1)
+    for (const atOnce of [0, 6, 2.5, -1, NaN]) {
+      const refused = await campaigns.create(pool, who.actor, { name: 'x', agentId: who.callerId, leadIds: [lead.id], maxTries: 1, atOnce })
+      assert.equal(refused.ok, false, String(atOnce))
+      assert.match(refused.error, /1 to 5/)
+    }
+    assert.equal((await campaigns.create(pool, who.actor, { name: 'ok', agentId: who.callerId, leadIds: [lead.id], maxTries: 1, atOnce: 5 })).ok, true)
+  })
+
+  test('nobody is called on a day the business does not call on', async () => {
+    await stopAll() // so that only this test's campaign is running
+    const who = await business('closed-day')
+    const [lead] = await leadsFor(who, 1)
+    const id = await running(who, [lead])
+    await pool.query('update workspaces set call_closed_days = $2 where id = $1', [who.id, 1 << 3]) // 17 December 2026 is a Thursday
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 0)
+    assert.equal((await contact(who, id, lead)).status, 'Waiting')
+    assert.equal(await campaigns.advance(pool, later(noon, 24), says('Interested')), 1) // Friday
+    await stopAll()
+  })
+
+  test('nobody is called on a holiday the business listed', async () => {
+    await stopAll() // so that only this test's campaign is running
+    const who = await business('holiday')
+    const [lead] = await leadsFor(who, 1)
+    const id = await running(who, [lead])
+    await pool.query('update workspaces set call_holidays = $2 where id = $1', [who.id, ['2026-12-17']])
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 0)
+    assert.equal((await contact(who, id, lead)).status, 'Waiting')
+    assert.equal(await campaigns.advance(pool, later(noon, 24), says('Interested')), 1)
+    await stopAll()
+  })
+
+  test('only an owner or admin can save days and holidays, and bad ones are refused', async () => {
+    const who = await business('save-days')
+    const rules = { from: 600, to: 1140, perDay: 1, perWeek: 3, closedDays: 1 << 6, holidays: ['2027-01-26', '2026-12-25', '2026-12-25'] }
+    assert.deepEqual(await outbound.saveSettings(pool, { workspaceId: who.id, role: 'owner' }, rules), { ok: true })
+    const saved = await outbound.settingsFor(pool, who.id)
+    assert.equal(saved.closedDays, 64)
+    assert.deepEqual(saved.holidays, ['2026-12-25', '2027-01-26']) // sorted, with the repeat dropped
+    assert.equal((await outbound.saveSettings(pool, { workspaceId: who.id, role: 'member' }, { ...rules, closedDays: 0 })).ok, false)
+    assert.equal((await outbound.settingsFor(pool, who.id)).closedDays, 64)
+    for (const bad of [{ closedDays: 127 }, { holidays: ['2026-02-30'] }]) {
+      const refused = await outbound.saveSettings(pool, { workspaceId: who.id, role: 'owner' }, { ...rules, ...bad })
+      assert.equal(refused.ok, false, JSON.stringify(bad))
+    }
+    assert.equal((await outbound.settingsFor(pool, who.id)).closedDays, 64)
+  })
+
+  test('another business is not affected by these days', async () => {
+    await stopAll() // so that only this test's campaign is running
+    const a = await business('days-a')
+    const b = await business('days-b')
+    await pool.query('update workspaces set call_closed_days = 126 where id = $1', [a.id])
+    const [lead] = await leadsFor(b, 1)
+    await running(b, [lead])
+    assert.equal(await campaigns.advance(pool, noon, says('Interested')), 1)
+    await stopAll()
   })
 })
