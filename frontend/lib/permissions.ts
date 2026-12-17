@@ -11,6 +11,7 @@ export const permissions = [
   'leads.import',
   'campaigns.manage',
   'whatsapp.manage',
+  'crm.manage',
   'data.delete',
   'data.export',
   'consent.restore',

@@ -16,11 +16,11 @@ const groups = [
     items: ['Telugu, Hindi and English', 'Ready examples to start from', 'Your own notes and answers as its knowledge', 'Test by typing or talking in the browser, then publish', 'It always says it is an AI and that the call is recorded'],
   },
   { title: 'Every call', items: ['Recording and transcript', 'A short summary and the details collected', 'What the caller wanted and how they felt, as the AI reads it', 'Card and ID numbers are hidden in the text'] },
-  { title: 'Your customers', items: ['Add by hand, from a CSV file or from your website form', 'Edit, add notes and set follow-ups', 'Appointments with WhatsApp, phone and calendar buttons', 'Proof of consent and a Do Not Call list', 'Practice campaigns in test mode: no phone rings', 'WhatsApp templates in test mode: messages are written, not sent'] },
+  { title: 'Your customers', items: ['Add by hand, from a CSV file or from your website form', 'Edit, add notes and set follow-ups', 'Appointments with WhatsApp, phone and calendar buttons', 'Proof of consent and a Do Not Call list', 'Practice campaigns in test mode: no phone rings', 'WhatsApp templates in test mode: messages are written, not sent', 'CRM link for Zoho and HubSpot in test mode'] },
   { title: 'Your business', items: ['Team members with roles', 'A rupee wallet with every charge listed', 'Email reminders and a morning summary', 'CSV downloads and webhooks to your other tools'] },
 ]
 
-const missing = ['Real phone calls (calls run in the browser today)', 'Calling a list of customers on real phones', 'Online payment', 'Real WhatsApp sending', 'CRM connections']
+const missing = ['Real phone calls (calls run in the browser today)', 'Calling a list of customers on real phones', 'Online payment', 'Real WhatsApp sending', 'Real CRM sending']
 
 export default function FeaturesPage() {
   return (
