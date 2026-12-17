@@ -3,7 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { alertMail } from '@/lib/alert-mail'
 import { runAutomations } from '@/lib/automations'
-import { db } from '@/lib/db'
+import { advance } from '@/lib/campaigns'
+import { db, pool } from '@/lib/db'
 import { handoffMail } from '@/lib/handoff-mail'
 import { log } from '@/lib/log'
 import { giveUpLowBalance, lowBalanceMail } from '@/lib/low-balance-mail'
@@ -71,7 +72,7 @@ async function run(job: Job) {
 /** A failure whose message is safe to keep and log. */
 export class JobError extends Error {}
 
-const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval>; automationTimer?: ReturnType<typeof setInterval>; outgoingTimer?: ReturnType<typeof setInterval> }
+const state = globalThis as unknown as { jobLanes?: number; jobTimer?: ReturnType<typeof setInterval>; automationTimer?: ReturnType<typeof setInterval>; outgoingTimer?: ReturnType<typeof setInterval>; campaignTimer?: ReturnType<typeof setInterval> }
 
 /** Starts working through the due jobs without waiting for them. */
 export function kickJobs() {
@@ -103,4 +104,10 @@ export function startJobRunner() {
   state.automationTimer.unref()
   state.outgoingTimer = setInterval(() => void sendOutgoing(), setting('WEBHOOK_POLL_MS', 5000))
   state.outgoingTimer.unref()
+  // Test campaigns: one made-up call for each running campaign at every turn.
+  state.campaignTimer = setInterval(
+    () => void advance(pool).catch((error) => log('error', 'campaigns.unavailable', { reason: (error as Error).name })),
+    setting('CAMPAIGN_POLL_MS', 5000),
+  )
+  state.campaignTimer.unref()
 }
