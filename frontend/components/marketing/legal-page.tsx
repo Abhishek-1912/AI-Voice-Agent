@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react'
 import { SiteFooter } from './site-footer'
 import { SiteHeader } from './site-header'
 
-export type LegalSection = { heading: string; body: string }
+export type LegalSection = { heading: string; body: ReactNode }
 
 export function LegalPage({ title, sections }: { title: string; sections: LegalSection[] }) {
   return (
@@ -10,7 +11,7 @@ export function LegalPage({ title, sections }: { title: string; sections: LegalS
       <main className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-16 md:px-6">
         <h1 className="text-4xl font-semibold tracking-tight">{title}</h1>
         <p role="note" className="rounded-lg border border-border bg-muted p-4 text-sm">
-          Draft. Not yet reviewed by a lawyer. Company name, address and contact details are still to be added.
+          Draft. Not yet reviewed by a lawyer. The full company details and street address are still to be added.
         </p>
         {sections.map((s) => (
           <section key={s.heading} className="flex flex-col gap-2">
