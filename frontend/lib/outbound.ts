@@ -36,6 +36,15 @@ export async function saveSettings(
   return { ok: true }
 }
 
+/** Why this person may not be called at all, or null: the do-not-call list, their wishes and proof of consent. */
+export async function consentProblem(db: Runner, workspaceId: number, leadId: number, lead: { phone: string; consent: string; stage: string }) {
+  if (await isSuppressed(db, workspaceId, lead.phone)) return BLOCKED
+  if (lead.stage === 'Do Not Contact') return 'This person asked not to be contacted.'
+  if (lead.consent !== 'Verified') return 'This lead has no verified consent.'
+  const proof = await db.query(`select status from consent_records where workspace_id = $1 and lead_id = $2 order by id desc limit 1`, [workspaceId, leadId])
+  return proof.rows[0]?.status === 'granted' ? null : 'There is no proof of consent for this lead. Record it first.'
+}
+
 /**
  * Checks everything and, if the call may be made, counts the attempt, in one step so two requests cannot both pass.
  * `enabled` is for tests of the rules; the app never passes it.
@@ -64,11 +73,8 @@ export async function reserve(
     const key = phoneKey(lead.phone)
     // One decision at a time for one number.
     await client.query('select pg_advisory_xact_lock($1, hashtext($2))', [workspaceId, key])
-    if (await isSuppressed(client, workspaceId, lead.phone)) return await refuse(BLOCKED)
-    if (lead.stage === 'Do Not Contact') return await refuse('This person asked not to be contacted.')
-    if (lead.consent !== 'Verified') return await refuse('This lead has no verified consent.')
-    const proof = await client.query(`select status from consent_records where workspace_id = $1 and lead_id = $2 order by id desc limit 1`, [workspaceId, leadId])
-    if (proof.rows[0]?.status !== 'granted') return await refuse('There is no proof of consent for this lead. Record it first.')
+    const blocked = await consentProblem(client, workspaceId, leadId, lead)
+    if (blocked) return await refuse(blocked)
 
     const made = await client.query<{ today: number; week: number }>(
       `select count(*) filter (where (attempted_at at time zone 'Asia/Kolkata')::date = ($3::timestamptz at time zone 'Asia/Kolkata')::date)::int as today,

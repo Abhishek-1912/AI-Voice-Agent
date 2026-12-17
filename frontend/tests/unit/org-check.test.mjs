@@ -19,7 +19,7 @@ for (const file of files) {
 }
 
 // Moving between pages keeps the old name and menu on screen, so each page must notice a business switched elsewhere.
-const pages = readdirSync(new URL('../../app/app/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('page.tsx') && !file.startsWith('campaigns')) // campaigns shows nothing yet
+const pages = readdirSync(new URL('../../app/app/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('page.tsx'))
 
 for (const page of pages) {
   test(`app/app/${page} reloads when it shows another business than the menu`, () => {
