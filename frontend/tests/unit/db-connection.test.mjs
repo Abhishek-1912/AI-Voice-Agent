@@ -21,6 +21,10 @@ test('no address is an error that does not repeat any value', () => {
   assert.throws(() => connectionConfig({}), /DATABASE_URL is not set/)
 })
 
+test('the website can be built with no address: it is only needed when the first query is made', () => {
+  assert.deepEqual(connectionConfig({}, { required: false }), { connectionString: undefined })
+})
+
 test('a certificate file makes the connection trust that certificate and still check the server', () => {
   const config = connectionConfig({ DATABASE_URL: 'postgresql://u:p@h/db', DATABASE_CA_FILE: caFile })
   assert.match(config.ssl.ca, /BEGIN CERTIFICATE/)

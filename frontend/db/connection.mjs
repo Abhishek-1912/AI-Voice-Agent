@@ -5,10 +5,11 @@ import { readFileSync } from 'node:fs'
  * The settings for `new pg.Pool(...)` or `new pg.Client(...)`. The address is DATABASE_URL, or the first line of the file that
  * DATABASE_URL_FILE names. A hosted database such as Supabase uses a certificate that Node does not know: put it in a file
  * and name it in DATABASE_CA_FILE. The server is still checked against it.
+ * `required: false` is for the website, which is built without a database and only needs the address at its first query.
  */
-export function connectionConfig(env = process.env) {
+export function connectionConfig(env = process.env, { required = true } = {}) {
   const connectionString = env.DATABASE_URL_FILE ? readFileSync(env.DATABASE_URL_FILE, 'utf8').trim() : env.DATABASE_URL
-  if (!connectionString) throw new Error('DATABASE_URL is not set')
+  if (!connectionString && required) throw new Error('DATABASE_URL is not set')
   if (!env.DATABASE_CA_FILE) return { connectionString }
   let ca
   try {
