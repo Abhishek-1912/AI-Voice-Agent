@@ -1,7 +1,8 @@
 import 'server-only'
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { appointments, calls } from '@/lib/db/schema'
+import { patternsOf } from '@/lib/call-patterns'
+import { appointments, calls, workspaces } from '@/lib/db/schema'
 
 const zone = 'Asia/Kolkata'
 const dayKey = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: zone })
@@ -60,4 +61,21 @@ export async function callAnalysis(workspaceId: number) {
       .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false))),
   ])
   return { intent, sentiment, result, score }
+}
+
+export const PATTERN_DAYS = 30
+const PATTERN_ROWS = 20_000
+
+/** When people phoned one business, and who phoned again, over the last 30 days. Real calls that came in; test calls and calls out are left out. */
+export async function callPatterns(workspaceId: number) {
+  const since = new Date(Date.now() - PATTERN_DAYS * 86_400_000)
+  const [rows, [hours]] = await Promise.all([
+    db
+      .select({ startedAt: calls.startedAt, phone: calls.phone, contact: calls.contact })
+      .from(calls)
+      .where(and(eq(calls.workspaceId, workspaceId), eq(calls.isTest, false), eq(calls.direction, 'Inbound'), gte(calls.startedAt, since)))
+      .limit(PATTERN_ROWS),
+    db.select({ opens: workspaces.opens, closes: workspaces.closes, closedDays: workspaces.closedDays }).from(workspaces).where(eq(workspaces.id, workspaceId)),
+  ])
+  return { ...patternsOf(rows, hours), opens: hours.opens, closes: hours.closes }
 }
