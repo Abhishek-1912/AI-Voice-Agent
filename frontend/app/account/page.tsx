@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { keepBusiness, removeAccount } from '@/app/actions/account'
+import { NameForm, PasswordForm } from '@/components/account/settings-forms'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
@@ -53,6 +54,12 @@ export default async function AccountPage() {
           </ul>
         </Panel>
       )}
+      <Panel title="Your details">
+        <NameForm name={session.user.name} />
+      </Panel>
+      <Panel title="Password">
+        <PasswordForm />
+      </Panel>
       <Panel title="Delete my account">
         <ActionForm action={removeAccount} className="flex flex-col gap-3 p-5">
           <p className="text-sm text-muted-foreground">

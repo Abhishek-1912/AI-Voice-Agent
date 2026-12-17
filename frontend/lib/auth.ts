@@ -24,6 +24,15 @@ export const auth = betterAuth({
     },
   },
   hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      // Whoever else knows the old password is signed out, whatever the request asks for.
+      if (ctx.path === '/change-password') return { context: { body: { ...ctx.body, revokeOtherSessions: true } } }
+      if (ctx.path === '/update-user' && ctx.body?.name !== undefined) {
+        const name = typeof ctx.body.name === 'string' ? ctx.body.name.trim() : ''
+        if (!name || name.length > 100) throw new APIError('BAD_REQUEST', { message: 'Write your name, in 100 letters or fewer.' })
+        return { context: { body: { ...ctx.body, name } } }
+      }
+    }),
     after: createAuthMiddleware(async (ctx) => {
       // Turning two-step login on: sessions opened with the password alone are signed out.
       const { session, newSession } = ctx.context
