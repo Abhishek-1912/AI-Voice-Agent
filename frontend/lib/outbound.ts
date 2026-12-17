@@ -12,7 +12,7 @@ type Runner = { query: Pool['query'] }
 
 export async function settingsFor(db: Runner, workspaceId: number): Promise<Settings> {
   const { rows } = await db.query<Settings>(
-    'select call_from_min as "from", call_to_min as "to", calls_per_day as "perDay", calls_per_week as "perWeek" from workspaces where id = $1',
+    'select call_from_min as "from", call_to_min as "to", calls_per_day as "perDay", calls_per_week as "perWeek", call_closed_days as "closedDays", call_holidays as holidays from workspaces where id = $1',
     [workspaceId],
   )
   return rows[0]
@@ -26,13 +26,10 @@ export async function saveSettings(
   if (!can(actor.role, 'business.edit')) return { ok: false, error: 'Only an owner or admin can change the calling rules.' }
   const problem = settingsProblem(settings)
   if (problem) return { ok: false, error: problem }
-  await db.query('update workspaces set call_from_min = $2, call_to_min = $3, calls_per_day = $4, calls_per_week = $5 where id = $1', [
-    actor.workspaceId,
-    settings.from,
-    settings.to,
-    settings.perDay,
-    settings.perWeek,
-  ])
+  await db.query(
+    'update workspaces set call_from_min = $2, call_to_min = $3, calls_per_day = $4, calls_per_week = $5, call_closed_days = $6, call_holidays = $7 where id = $1',
+    [actor.workspaceId, settings.from, settings.to, settings.perDay, settings.perWeek, settings.closedDays ?? 0, [...new Set(settings.holidays ?? [])].sort()],
+  )
   return { ok: true }
 }
 

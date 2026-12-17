@@ -32,7 +32,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   return (
     <>
       <SameBusiness id={workspace.id} />
-      <PageHeader title={campaign.name} description={`AI employee: ${campaign.agent ?? 'removed'} · up to ${campaign.maxTries} tries each`} />
+      <PageHeader title={campaign.name} description={`AI employee: ${campaign.agent ?? 'removed'} · up to ${campaign.maxTries} tries each · ${campaign.atOnce} at a time`} />
       <TestMode />
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={statusTone(campaign.status)}>{campaign.status}</Badge>

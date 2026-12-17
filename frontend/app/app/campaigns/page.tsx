@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { and, asc, desc, eq, ne } from 'drizzle-orm'
 import { connection } from 'next/server'
-import { createCampaign } from '@/app/actions/campaigns'
+import { createCampaign, saveNewLeadCalling } from '@/app/actions/campaigns'
 import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field } from '@/components/workspace/form-fields'
@@ -10,6 +10,7 @@ import { Badge, PageHeader, Panel, statusTone } from '@/components/workspace/pri
 import { SameBusiness } from '@/components/workspace/same-business'
 import { TestMode } from '@/components/workspace/test-mode'
 import { list, MAX_CONTACTS } from '@/lib/campaigns'
+import { instantStatus } from '@/lib/instant-leads'
 import { clockTime } from '@/lib/hours'
 import { db, pool } from '@/lib/db'
 import { aiCallers, leads } from '@/lib/db/schema'
@@ -22,7 +23,7 @@ const control = 'h-10 w-full max-w-sm rounded-lg border border-input bg-card px-
 export default async function CampaignsPage() {
   await connection()
   const workspace = await requireWorkspace()
-  const [campaigns, agents, people, rules] = await Promise.all([
+  const [campaigns, agents, people, rules, instant] = await Promise.all([
     list(pool, workspace.id),
     db
       .select({ id: aiCallers.id, name: aiCallers.name })
@@ -36,6 +37,7 @@ export default async function CampaignsPage() {
       .orderBy(desc(leads.id))
       .limit(MAX_CONTACTS),
     settingsFor(pool, workspace.id),
+    instantStatus(pool, workspace.id),
   ])
 
   return (
@@ -60,6 +62,33 @@ export default async function CampaignsPage() {
             </li>
           ))}
         </ul>
+      </Panel>
+      <Panel title="Call new leads right away (TEST MODE)">
+        <p className="px-5 pt-5 text-sm text-muted-foreground">
+          When a new lead arrives from your enquiry link, they join the &quot;New leads&quot; campaign and get a test call within seconds. Only people who
+          agreed to be called are dialled, and your calling hours, days and holidays still apply. No phone rings yet.
+        </p>
+        {can(workspace.role, 'campaigns.manage') ? (
+          <ActionForm action={saveNewLeadCalling} className="flex flex-col items-start gap-4 p-5">
+            <OrgField id={workspace.id} />
+            <label className="flex w-full flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground">AI employee who calls new leads</span>
+              <select name="newLeadAgent" defaultValue={instant?.agentId ?? ''} className={control}>
+                <option value="">Off</option>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" size="lg">
+              Save
+            </Button>
+          </ActionForm>
+        ) : (
+          <p className="p-5 text-sm text-muted-foreground">{instant ? `On, with ${instant.agentName}.` : 'Off.'} Only an owner or admin can change this.</p>
+        )}
       </Panel>
       <Panel title="New campaign">
         {!can(workspace.role, 'campaigns.manage') ? (
@@ -88,6 +117,16 @@ export default async function CampaignsPage() {
                 <option value="1">1</option>
                 <option value="2">2</option>
                 <option value="3">3</option>
+              </select>
+            </label>
+            <label className="flex w-full flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground">Calls at the same time</span>
+              <select name="atOnce" defaultValue="1" className={control}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
               </select>
             </label>
             <fieldset className="flex w-full max-w-sm flex-col gap-2">

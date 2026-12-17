@@ -83,7 +83,8 @@ describe('the gate', { timeout: 120_000 }, () => {
     assert.equal((await outbound.saveSettings(pool, { ...owner, role: 'member' }, rules)).ok, false)
     assert.equal((await outbound.saveSettings(pool, owner, { ...rules, from: 60 })).ok, false)
     assert.equal((await outbound.saveSettings(pool, owner, rules)).ok, true)
-    assert.deepEqual(await outbound.settingsFor(pool, a.id), rules)
+    // Nobody chose days or holidays, so every day is open.
+    assert.deepEqual(await outbound.settingsFor(pool, a.id), { ...rules, closedDays: 0, holidays: [] })
     assert.match((await reserve(await newLead(), new Date('2026-12-16T10:30:00+05:30'))).error, /between 11:00 AM and 3:00 PM/)
     await assert.rejects(pool.query('update workspaces set call_from_min = 0 where id = $1', [a.id]))
   })

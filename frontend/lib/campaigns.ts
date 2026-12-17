@@ -9,6 +9,8 @@ import { can } from './permissions.ts'
 import { phoneKey } from './suppression.ts'
 
 export const MAX_CONTACTS = 500
+/** How many people one campaign rings at the same moment. Real calling will also be held to the business's plan. */
+export const MAX_AT_ONCE = 5
 /** How long before an unanswered number is looked at again. The calling rules may still say it must wait longer. */
 const RETRY_MS = 3_600_000
 
@@ -42,12 +44,14 @@ async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promis
 export async function create(
   pool: Pool,
   actor: Actor,
-  input: { name: string; agentId: number; leadIds: number[]; maxTries: number },
+  input: { name: string; agentId: number; leadIds: number[]; maxTries: number; atOnce?: number },
 ): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   if (!can(actor.role, 'campaigns.manage')) return notAllowed
   const name = input.name.trim()
   if (!name || name.length > 80) return refused('Enter a name of up to 80 letters.')
   if (![1, 2, 3].includes(input.maxTries)) return refused('Choose 1, 2 or 3 tries.')
+  const atOnce = input.atOnce ?? 1
+  if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > MAX_AT_ONCE) return refused(`Choose 1 to ${MAX_AT_ONCE} calls at once.`)
   const chosen = [...new Set(input.leadIds.filter((id) => Number.isInteger(id) && id > 0))]
   if (chosen.length > MAX_CONTACTS) return refused(`Choose at most ${MAX_CONTACTS} people.`)
 
@@ -64,11 +68,12 @@ export async function create(
     if (!leads.rowCount) return refused('Choose at least one person.')
     const {
       rows: [made],
-    } = await client.query<{ id: number }>('insert into campaigns (workspace_id, agent_id, name, max_tries, created_by) values ($1, $2, $3, $4, $5) returning id', [
+    } = await client.query<{ id: number }>('insert into campaigns (workspace_id, agent_id, name, max_tries, at_once, created_by) values ($1, $2, $3, $4, $5, $6) returning id', [
       actor.workspaceId,
       input.agentId,
       name,
       input.maxTries,
+      atOnce,
       actor.userId,
     ])
     for (const lead of leads.rows) {
@@ -119,13 +124,13 @@ export async function change(pool: Pool, actor: Actor, id: number, what: Move): 
   })
 }
 
-/** One step of one campaign: skips who may no longer be called, and dials at most one person. */
+/** One step of one campaign: skips who may no longer be called, and dials up to `at_once` people. */
 async function step(client: PoolClient, id: number, now: Date, pick: () => TestOutcome) {
   // Skipped when another process has it: one dialer at a time for one campaign.
   const {
     rows: [campaign],
-  } = await client.query<{ workspaceId: number; maxTries: number }>(
-    `select workspace_id as "workspaceId", max_tries as "maxTries" from campaigns where id = $1 and status = 'Running' for update skip locked`,
+  } = await client.query<{ workspaceId: number; maxTries: number; atOnce: number }>(
+    `select workspace_id as "workspaceId", max_tries as "maxTries", at_once as "atOnce" from campaigns where id = $1 and status = 'Running' for update skip locked`,
     [id],
   )
   if (!campaign) return 0
@@ -176,8 +181,8 @@ async function step(client: PoolClient, id: number, now: Date, pick: () => TestO
       tries,
       again,
     ])
-    dialled = 1
-    break
+    dialled++
+    if (dialled >= campaign.atOnce) break
   }
   await client.query(
     `update campaigns set status = 'Completed' where id = $1 and not exists (select 1 from campaign_contacts where campaign_id = $1 and status = 'Waiting')`,
@@ -202,6 +207,7 @@ export type Summary = {
   name: string
   status: string
   maxTries: number
+  atOnce: number
   agent: string | null
   total: number
   waiting: number
@@ -213,7 +219,7 @@ export type Summary = {
 
 const summaries = async (pool: Pool, workspaceId: number, id: number | null) => {
   const { rows } = await pool.query<Summary>(
-    `select c.id, c.name, c.status, c.max_tries as "maxTries", a.name as agent,
+    `select c.id, c.name, c.status, c.max_tries as "maxTries", c.at_once as "atOnce", a.name as agent,
        count(k.id)::int as total,
        count(*) filter (where k.status = 'Waiting')::int as waiting,
        count(*) filter (where k.status = 'Answered')::int as answered,
