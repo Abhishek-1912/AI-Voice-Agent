@@ -9,6 +9,7 @@ export const permissions = [
   'callers.edit',
   'agents.publish',
   'leads.import',
+  'campaigns.manage',
   'data.delete',
   'data.export',
   'consent.restore',
