@@ -199,6 +199,7 @@ Enterprise limits are set.
 | `PLIVO_AUTH_TOKEN`, `PLIVO_STREAM_URL` | both / voice | for phone calls | incoming calls, see `PLIVO.md` |
 | `JOBS`, `JOBS_CONCURRENCY`, `JOB_MAX_ATTEMPTS`, `JOB_RETRY_SECONDS` | website | no; 3, 8 and 10 | background jobs |
 | `OWNER_USER_ID` | website | no | who may see the owner page |
+| `ADMIN_SKIP_TWO_STEP` | website | no | `1` skips two-step login for the owner page on a developer's own computer; ignored in production |
 | `LOG_LEVEL` | voice | no, `INFO` | `DEBUG` logs what callers say: never in production |
 
 `DATABASE_URL`, `BETTER_AUTH_SECRET`, `VOICE_SERVICE_SECRET`, `SARVAM_API_KEY` and `RESEND_API_KEY` can instead
