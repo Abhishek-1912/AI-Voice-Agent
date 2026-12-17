@@ -11,6 +11,8 @@ export function AuthForm({ mode, invite }: { mode: 'login' | 'signup'; invite?: 
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [sentTo, setSentTo] = useState('')
+  // Two-step login: the password was right, and a code is wanted.
+  const [wantsCode, setWantsCode] = useState(false)
   const signup = mode === 'signup'
   const next = invite ?? '/app'
   const keep = invite ? `?next=${encodeURIComponent(invite)}` : ''
@@ -35,10 +37,39 @@ export function AuthForm({ mode, invite }: { mode: 'login' | 'signup'; invite?: 
       setPending(false)
       return
     }
+    if (result.data && 'twoFactorRedirect' in result.data) {
+      setWantsCode(true)
+      setPending(false)
+      return
+    }
     // A new account cannot sign in until the link in the email is opened.
     if (signup) setSentTo(value('email'))
     else window.location.assign(next)
   }
+
+  async function submitCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setPending(true)
+    const code = String(new FormData(event.currentTarget).get('code')).trim()
+    // Six digits come from the app; anything else is one of the one-time codes.
+    const { error } = /^\d{6}$/.test(code) ? await authClient.twoFactor.verifyTotp({ code }) : await authClient.twoFactor.verifyBackupCode({ code })
+    if (!error) return window.location.assign(next)
+    setError('That code is not right.')
+    setPending(false)
+  }
+
+  if (wantsCode)
+    return (
+      <main data-auth-card className="mx-auto my-auto flex w-[calc(100%-2rem)] max-w-md flex-col gap-4 rounded-2xl border border-border bg-card p-7 shadow-xl shadow-ink/5">
+        <h1 className="text-2xl font-semibold tracking-tight">Enter your code</h1>
+        <form onSubmit={submitCode} method="post" className="flex flex-col gap-4">
+          <Field label="Code from your authenticator app, or a one-time code" name="code" autoComplete="one-time-code" required />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Button type="submit" size="lg" disabled={pending}>{pending ? 'Please wait...' : 'Continue'}</Button>
+        </form>
+      </main>
+    )
 
   if (sentTo)
     return (

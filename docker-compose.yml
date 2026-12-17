@@ -108,6 +108,10 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_OUTBOX: ${MAIL_OUTBOX:-}
       OWNER_USER_ID: ${OWNER_USER_ID:-}
+      PAYMENTS: ${PAYMENTS:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
       # Calls at once on these servers, for all businesses together. The voice service has the same setting.
       TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}
@@ -124,6 +128,8 @@ services:
       ORG_DAILY_CALLS: ${ORG_DAILY_CALLS:-100}
       ORG_MAX_CONNECTING: ${ORG_MAX_CONNECTING:-2}
       ORG_DAILY_TEST_MESSAGES: ${ORG_DAILY_TEST_MESSAGES:-200}
+      # Incoming phone calls. See docs/PLIVO.md.
+      PLIVO_AUTH_TOKEN: ${PLIVO_AUTH_TOKEN:-}
     secrets: [database_url, better_auth_secret, voice_service_secret]
     ports: ['127.0.0.1:${APP_PORT:-3000}:3000']
     depends_on:
@@ -152,6 +158,8 @@ services:
       ICE_STUN_URLS: ${ICE_STUN_URLS:-}
       TURN_URLS: ${TURN_URLS:-}
       TURN_SECRET: ${TURN_SECRET:-}
+      PLIVO_AUTH_TOKEN: ${PLIVO_AUTH_TOKEN:-}
+      PLIVO_STREAM_URL: ${PLIVO_STREAM_URL:-}
       SARVAM_API_KEY_FILE: /run/secrets/sarvam_api_key
       VOICE_SERVICE_SECRET_FILE: /run/secrets/voice_service_secret
     secrets: [sarvam_api_key, voice_service_secret, redis_url]

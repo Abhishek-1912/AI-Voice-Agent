@@ -22,6 +22,12 @@ export const STANDARD_PRICE = 600
 /** Free credit for a new business, once: 100 rupees. */
 export const WELCOME_PAISE = 100 * 100
 
+/** The free credit set by the owner, else the standard one. */
+export function welcomePaise(env: Record<string, string | undefined>) {
+  const set = Number(env.WELCOME_PAISE || NaN)
+  return Number.isInteger(set) && set >= 0 ? set : WELCOME_PAISE
+}
+
 /** A practice call (TEST MODE): no phone company and no real caller, so it is never charged to the wallet. */
 export const PRACTICE_CAMPAIGN = 'Practice call'
 

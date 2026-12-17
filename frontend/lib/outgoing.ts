@@ -66,7 +66,8 @@ type Due = { id: string; workspaceId: number; event: string; refId: number | nul
 async function claim() {
   const { rows } = await pool.query<Due>(`
     with due as materialized (
-      select id from outgoing_events where run_after <= now() order by run_after, id for update skip locked limit 1)
+      select id from outgoing_events e2 where run_after <= now()
+        and not exists (select 1 from workspaces s where s.id = e2.workspace_id and s.blocked_at is not null) order by run_after, id for update skip locked limit 1)
     update outgoing_events e set attempts = e.attempts + 1, run_after = now() + interval '2 minutes'
     from due, outgoing_hooks h, workspaces w
     where e.id = due.id and h.workspace_id = e.workspace_id and w.id = e.workspace_id

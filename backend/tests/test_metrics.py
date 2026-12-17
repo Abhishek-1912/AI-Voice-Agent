@@ -39,3 +39,12 @@ class Metrics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Usage(unittest.TestCase):
+    def test_tokens_and_characters_are_added_up(self):
+        counted = CallMetrics()
+        counted.add_usage(llm_in=100, llm_out=20)
+        counted.add_usage(llm_in=50, llm_out=5, tts_characters=40)
+        counted.add_usage(tts_characters=-3)
+        self.assertEqual(counted.usage, {"llmIn": 150, "llmOut": 25, "ttsCharacters": 40})

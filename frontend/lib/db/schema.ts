@@ -40,6 +40,7 @@ export const workspaces = pgTable('workspaces', {
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   // Set by the product owner. A blocked business cannot start calls.
   blockedAt: timestamp('blocked_at', { withTimezone: true }),
+  blockedReason: text('blocked_reason').notNull().default(''),
   // Paise for a minute of calling. Empty means the standard price.
   pricePaisePerMinute: integer('price_paise_per_minute'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

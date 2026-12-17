@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { connection } from 'next/server'
 import { recordPayment } from '@/app/actions/admin'
 import { Payments } from '@/components/admin/ui'
@@ -5,8 +6,10 @@ import { Button } from '@/components/ui/button'
 import { ActionForm } from '@/components/workspace/action-form'
 import { Field, SelectField } from '@/components/workspace/form-fields'
 import { PageHeader, Panel } from '@/components/workspace/primitives'
-import { allBusinesses, paymentList } from '@/lib/admin'
+import { businessOptions, paymentList, recentTopUps, walletBalances } from '@/lib/admin'
 import { paymentMethods } from '@/lib/money'
+import { rupees } from '@/lib/money'
+import { kindNames } from '@/lib/wallet'
 import { requireProductOwner } from '@/lib/product-owner'
 
 const control = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm'
@@ -14,7 +17,9 @@ const control = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm
 export default async function PaymentsPage() {
   await connection()
   await requireProductOwner()
-  const businesses = await allBusinesses()
+  const businesses = await businessOptions()
+  const balances = await walletBalances()
+  const topUps = await recentTopUps()
   const rows = await paymentList()
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 
@@ -44,6 +49,27 @@ export default async function PaymentsPage() {
         </ActionForm>
       </Panel>
       <Payments rows={rows} />
+      <Panel title="Wallet balances">
+        <ul className="max-h-96 divide-y divide-border overflow-y-auto">
+          {balances.map((b) => (
+            <li key={b.id} className="flex justify-between gap-4 px-5 py-3 text-sm">
+              <Link href={`/admin/businesses/${b.id}`} className="text-primary hover:underline">{b.name}</Link>
+              <strong className={b.paise <= 0 ? 'text-destructive' : ''}>{b.paise < 0 ? `−${rupees(-b.paise)}` : rupees(b.paise)}</strong>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel title="Money added lately">
+        <ul className="max-h-96 divide-y divide-border overflow-y-auto">
+          {topUps.map((r) => (
+            <li key={r.id} className="flex flex-wrap gap-3 px-5 py-3 text-sm">
+              <span className="w-36 text-muted-foreground">{r.at}</span>
+              <strong className="w-24">{rupees(r.paise)}</strong>
+              <span>{r.business ?? 'Deleted business'} · {kindNames[r.kind] ?? r.kind}</span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
     </>
   )
 }

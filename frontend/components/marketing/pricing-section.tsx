@@ -2,21 +2,18 @@ import Link from 'next/link'
 import { Check } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { limitsFrom } from '@/lib/limits'
-import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
+import { publicPrices } from '@/lib/public-prices'
 import { cn } from '@/lib/utils'
 
 // The same limit the app enforces, so the website cannot say something else.
 const dailyMinutes = limitsFrom(process.env).orgDailySeconds / 60
-// The wallet's price too. With charging switched off (0) the site still names the standard one.
-const minutePrice = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
-
-const plans = [
+const plansFor = (credit: string, minutePrice: string) => [
   {
     name: 'Early access',
     price: 'Free',
     cadence: 'to start',
     usage: `Up to ${dailyMinutes} min a day`,
-    credits: `${rupees(WELCOME_PAISE)} credit, then ${minutePrice} a minute`,
+    credits: `${credit} credit, then ${minutePrice} a minute`,
     features: ['AI callers in 3 languages', 'Calls in the browser', 'Recording, transcript and summary', 'Ready templates'],
     cta: 'Start free',
     href: '/signup',
@@ -46,16 +43,19 @@ const plans = [
   },
 ]
 
-const terms = [
+const termsFor = (credit: string, minutePrice: string) => [
   ['Today', 'Calls run in your browser. No phone rings yet.'],
-  ['Free credit', `${rupees(WELCOME_PAISE)} free credit to start, then ${minutePrice} a minute.`],
+  ['Free credit', `${credit} free credit to start, then ${minutePrice} a minute.`],
   ['Daily limit', `Each business can use up to ${dailyMinutes} minutes a day.`],
   ['Planned price', 'Confirmed with you before you ever pay.'],
   ['Taxes', 'Planned prices exclude 18% GST.'],
   ['Phone number', 'When phone calls start, a number will have a separate monthly fee.'],
 ]
 
-export function PricingSection() {
+export async function PricingSection() {
+  const { credit, price } = await publicPrices()
+  const plans = plansFor(credit, price)
+  const terms = termsFor(credit, price)
   return (
     <section id="pricing" className="mx-auto max-w-6xl px-4 py-20 md:px-6">
       <div className="flex max-w-2xl flex-col gap-4">

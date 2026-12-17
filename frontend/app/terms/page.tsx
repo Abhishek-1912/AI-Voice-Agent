@@ -1,13 +1,11 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
-import { pricePerMinute, rupees, STANDARD_PRICE, WELCOME_PAISE } from '@/lib/money'
+import { publicPrices } from '@/lib/public-prices'
 
 export const metadata: Metadata = { title: 'Terms of use — UpliftCalls' }
 
-const credit = rupees(WELCOME_PAISE)
-const price = rupees(pricePerMinute(null, process.env) || STANDARD_PRICE)
 
-const sections = [
+const sectionsFor = (credit: string, price: string) => [
   {
     heading: 'The service',
     body: 'UpliftCalls is software that lets a business set up an AI voice assistant and try it in the browser, and keep a list of its leads. It is in early access. It does not make or answer phone calls yet.',
@@ -34,6 +32,8 @@ const sections = [
   },
 ]
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const { credit, price } = await publicPrices()
+  const sections = sectionsFor(credit, price)
   return <LegalPage title="Terms of use" sections={sections} />
 }

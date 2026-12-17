@@ -6,7 +6,8 @@ import { cache } from 'react'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { memberships, walletEntries, workspaces } from '@/lib/db/schema'
-import { WELCOME_PAISE } from '@/lib/money'
+import { welcomePaise } from '@/lib/money'
+import { platformEnv } from '@/lib/platform-settings'
 import type { Role } from '@/lib/permissions'
 
 /** Which of the person's businesses they are working in. Only ever trusted if they are a member of it. */
@@ -32,6 +33,7 @@ const membershipsOf = (userId: string) =>
 
 /** A person with no business gets their own. */
 async function createFirstWorkspace(userId: string, businessName: string) {
+  const credit = welcomePaise(await platformEnv())
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
     const [existing] = await tx.select({ id: memberships.workspaceId }).from(memberships).where(eq(memberships.userId, userId)).limit(1)
@@ -42,7 +44,7 @@ async function createFirstWorkspace(userId: string, businessName: string) {
       .returning({ id: workspaces.id })
     await tx.insert(memberships).values({ workspaceId: workspace.id, userId, role: 'owner' })
     // Free credit for joining, once.
-    await tx.insert(walletEntries).values({ workspaceId: workspace.id, amountPaise: WELCOME_PAISE, kind: 'welcome', ref: String(workspace.id) })
+    if (credit > 0) await tx.insert(walletEntries).values({ workspaceId: workspace.id, amountPaise: credit, kind: 'welcome', ref: String(workspace.id) })
   })
 }
 

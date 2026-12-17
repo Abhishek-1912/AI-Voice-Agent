@@ -1,3 +1,4 @@
+import { platformEnv } from '@/lib/platform-settings'
 import 'server-only'
 import { desc, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
@@ -22,7 +23,7 @@ export const historyOf = (workspaceId: number, limit = 50) =>
     .orderBy(desc(walletEntries.id))
     .limit(limit)
 
-export const priceFor = (own: number | null) => pricePerMinute(own, process.env)
+export const priceFor = async (own: number | null) => pricePerMinute(own, await platformEnv())
 
 export const kindNames: Record<string, string> = {
   welcome: 'Free credit for joining',

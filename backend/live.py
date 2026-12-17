@@ -13,7 +13,7 @@ import urllib.parse
 from datetime import datetime
 
 import uvicorn
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pipecat.transports.smallwebrtc.connection import IceServer
 from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler
@@ -26,6 +26,7 @@ import ice
 import lifecycle
 import logs
 import metrics
+import phone
 import pipeline
 import providers
 import rules
@@ -183,7 +184,7 @@ def redis_problems():
 
 
 def problems():
-    found = config.problems() + providers.problems(rules.LANGUAGE_NAMES) + storage.problems() + ice.problems()
+    found = config.problems() + providers.problems(rules.LANGUAGE_NAMES) + storage.problems() + ice.problems() + phone.problems()
     return found + redis_problems()
 
 
@@ -211,6 +212,11 @@ async def ready():
     }
 
 
+@live.get("/providers")
+async def provider_status():
+    return {"providers": providers.status()}
+
+
 @live.get("/voices")
 async def voices():
     speech = providers.load("tts")
@@ -236,9 +242,9 @@ async def test_chat(body: chat.Chat):
         raise HTTPException(502, "The model did not answer") from error
 
 
-class Offer(BaseModel):
-    sdp: str = Field(max_length=100_000)
-    type: str
+class Call(BaseModel):
+    """What the app server tells about one call."""
+
     sessionId: str = Field(pattern=SESSION_ID)  # made by the app server, never by the browser
     workspaceId: int
     callId: int
@@ -247,6 +253,11 @@ class Offer(BaseModel):
     agent: AgentSpec
     business: Business
     context: Context = Field(default_factory=Context)
+
+
+class Offer(Call):
+    sdp: str = Field(max_length=100_000)
+    type: str
 
 
 async def owner_elsewhere(session_id):
@@ -315,8 +326,8 @@ async def offer(body: Offer, x_voice_hop: str = Header(default="")):
     raise HTTPException(429, "Too many calls at once")
 
 
-async def accept(body):
-    """Takes a line and starts the call on this service."""
+async def accept(body, begin=None):
+    """Takes a line and starts the call on this service. `begin` is how: WebRTC, or waiting for a phone stream."""
     if len([c for c in calls.values() if not c["done"]]) >= WORKER_MAX_CALLS:
         raise HTTPException(429, "worker")
     refused = await asyncio.to_thread(shared.take, body.sessionId, body.workspaceId, MAX_ACTIVE_CALLS, body.maxConcurrent, CALL_STARTS_PER_MINUTE, CALL_STARTS_PER_DAY)
@@ -337,7 +348,7 @@ async def accept(body):
         "slot": None, "saying": "",
     }
     try:
-        return await connect(call, body)
+        return await (begin or connect)(call, body)
     except Exception:
         # Whatever went wrong, the line must not stay taken.
         lifecycle.finish(call, "FAILED", "could not connect")
@@ -346,7 +357,7 @@ async def accept(body):
 
 async def connect(call, body):
     lifecycle.checkpoint(call)
-    max_seconds = min(body.maxSeconds, body.agent.maxCallSeconds, MAX_CALL_SECONDS)
+    max_seconds = longest(body)
 
     async def start(connection):
         call["task"] = asyncio.create_task(
@@ -362,6 +373,48 @@ async def connect(call, body):
     with contextlib.suppress(RedisError):
         await asyncio.to_thread(beat.once)
     return answer
+
+
+def longest(body):
+    return min(body.maxSeconds, body.agent.maxCallSeconds, MAX_CALL_SECONDS)
+
+
+waiting = {}  # one-time address of a phone call -> (call, what the app said about it)
+
+
+async def ring(call, body):
+    """A phone call: hands out an address for the phone company's audio, good once and for a short time."""
+    lifecycle.checkpoint(call)
+    token, url = phone.address()
+    waiting[token] = (call, body)
+
+    async def give_up():
+        try:
+            await asyncio.sleep(pipeline.CONNECT_SECONDS)
+        finally:  # also when the call was stopped first, so no address is left behind
+            unused = waiting.pop(token, None)
+        if unused:
+            lifecycle.finish(call, "FAILED", "never connected")
+
+    call["task"] = asyncio.create_task(give_up())
+    with contextlib.suppress(RedisError):
+        await asyncio.to_thread(beat.once)
+    return {"url": url}
+
+
+@live.post("/phone")
+async def phone_call(body: Call):
+    """A call coming in from the phone company. Its audio arrives here, so it is not passed to another service."""
+    if not phone.enabled():
+        raise HTTPException(503, "Phone calls are not set up")
+    if body.sessionId in calls:
+        raise HTTPException(409, "This call already started")
+    try:
+        return await accept(body, ring)
+    except HTTPException as error:
+        if error.detail != "worker":
+            raise
+        raise HTTPException(429, "Too many calls at once") from error
 
 
 def state(call):
@@ -471,6 +524,30 @@ async def summary(body: dict):
 
 
 app.include_router(live)
+
+
+@app.websocket("/plivo/stream/{token}")
+async def plivo_stream(socket: WebSocket, token: str):
+    """The one public way in for audio. Only Plivo, at an address we just gave out, gets past it."""
+    signed = phone.signed(token, socket.headers.get("x-plivo-signature-v3-nonce", ""), socket.headers.get("x-plivo-signature-v3", ""))
+    found = waiting.pop(token, None) if signed else None
+    if not found or found[0]["done"]:
+        event("phone.refused", "WARNING", reason="signature" if not signed else "address")
+        await socket.close(code=1008)
+        return
+    call, body = found
+    call["task"].cancel()  # it arrived, so stop waiting for it
+    try:
+        await socket.accept()
+        stream_id = await phone.stream_id(socket, pipeline.CONNECT_SECONDS)
+    except Exception:
+        lifecycle.finish(call, "FAILED", "never connected")
+        return
+    transport = phone.transport(socket, stream_id)
+    call["task"] = asyncio.create_task(
+        pipeline.run_call(None, call, body.agent, body.business, body.context, longest(body), transport=transport)
+    )
+    await asyncio.wait([call["task"]])
 
 
 @app.exception_handler(RedisError)
