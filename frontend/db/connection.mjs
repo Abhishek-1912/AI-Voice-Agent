@@ -17,7 +17,19 @@ export function connectionConfig(env = process.env, { required = true } = {}) {
   } catch {
     throw new Error('DATABASE_CA_FILE is set, but the file cannot be read')
   }
-  return { connectionString, ssl: { ca, rejectUnauthorized: true } }
+  // pg lets `sslmode` in the address replace the ssl settings, which would throw the certificate away. So it is taken out of
+  // the address here, and the settings below (encrypted, server checked against the certificate) say the same thing.
+  return { connectionString: withoutSslMode(connectionString), ssl: { ca, rejectUnauthorized: true } }
+}
+
+function withoutSslMode(address) {
+  try {
+    const url = new URL(address)
+    url.searchParams.delete('sslmode')
+    return url.toString()
+  } catch {
+    return address
+  }
 }
 
 /**

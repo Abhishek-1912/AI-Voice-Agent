@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import pg from 'pg'
 import { connectionConfig, hostedDatabaseProblem } from '../../db/connection.mjs'
 
 const folder = mkdtempSync(join(tmpdir(), 'dbconn-'))
@@ -29,6 +30,14 @@ test('a certificate file makes the connection trust that certificate and still c
   const config = connectionConfig({ DATABASE_URL: 'postgresql://u:p@h/db', DATABASE_CA_FILE: caFile })
   assert.match(config.ssl.ca, /BEGIN CERTIFICATE/)
   assert.equal(config.ssl.rejectUnauthorized, true)
+})
+
+test('with a certificate file the address\'s sslmode is dropped, because pg would let it replace the certificate', () => {
+  const config = connectionConfig({ DATABASE_URL: 'postgresql://u:p@h:5432/db?sslmode=require&application_name=x', DATABASE_CA_FILE: caFile })
+  assert.equal(config.connectionString, 'postgresql://u:p@h:5432/db?application_name=x')
+  // The proof: pg keeps the certificate.
+  assert.match(new pg.Client(config).connectionParameters.ssl.ca, /BEGIN CERTIFICATE/)
+  assert.equal(connectionConfig({ DATABASE_URL: 'postgresql://u:p@h/db?sslmode=require', DATABASE_CA_FILE: caFile }).connectionString, 'postgresql://u:p@h/db')
 })
 
 test('a certificate file that cannot be read stops the start with a clear message', () => {
