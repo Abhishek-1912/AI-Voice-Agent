@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { LegalPage } from '@/components/marketing/legal-page'
+import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_LINK } from '@/lib/support'
 
 export const metadata: Metadata = { title: 'Contact us — UpliftCalls' }
 
@@ -7,16 +8,16 @@ const sections = [
   {
     heading: 'Email',
     body: (
-      <a href="mailto:kolakaluru.abhishek@gmail.com" className="underline">
-        kolakaluru.abhishek@gmail.com
+      <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
+        {SUPPORT_EMAIL}
       </a>
     ),
   },
   {
     heading: 'Phone',
     body: (
-      <a href="tel:+919000112707" className="underline">
-        +91 90001 12707
+      <a href={SUPPORT_PHONE_LINK} className="underline">
+        {SUPPORT_PHONE}
       </a>
     ),
   },
