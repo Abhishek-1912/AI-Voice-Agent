@@ -10,6 +10,7 @@ import path from 'node:path'
 import pg from 'pg'
 import { configFromCaller } from '../../lib/agents/config.ts'
 import * as agents from '../../lib/agents/lifecycle.ts'
+import { testDatabaseServer } from './local-database.mjs'
 
 export const FRONTEND = path.resolve(import.meta.dirname, '../..')
 const BACKEND = path.resolve(FRONTEND, '../backend')
@@ -18,9 +19,10 @@ export const APP = 'http://localhost:3100'
 const VOICE = 'http://127.0.0.1:8799'
 export const SECRET = randomBytes(24).toString('hex')
 
-const devUrl = () =>
-  process.env.TEST_DATABASE_SERVER ??
-  readFileSync(path.join(FRONTEND, '.env.local'), 'utf8').match(/^DATABASE_URL=["']?([^"'\n]+)/m)[1]
+const devUrl = () => {
+  const file = path.join(FRONTEND, '.env.local')
+  return testDatabaseServer(process.env, existsSync(file) ? readFileSync(file, 'utf8') : '')
+}
 
 const databaseUrl = (name) => Object.assign(new URL(devUrl()), { pathname: `/${name}` }).toString()
 
@@ -181,6 +183,8 @@ export async function start(settings = {}) {
   const env = {
     ...process.env,
     DATABASE_URL: database.url,
+    // .env.local may name a hosted database's certificate. The local test server has no use for it.
+    DATABASE_CA_FILE: '',
     BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     BETTER_AUTH_URL: APP,
     VOICE_SERVICE_URL: VOICE,
