@@ -57,6 +57,42 @@ describe('rupee wallet', { timeout: 300_000 }, () => {
     assert.equal((await entries(a)).length, 1)
   })
 
+  // Puts someone else in charge of a person's first business and takes the person out, as "Team" allows.
+  const handOver = async (userId) => {
+    const { id } = await t.one('select workspace_id as id from memberships where user_id = $1', [userId])
+    await t.db.query(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')`, [id, b.userId])
+    await t.db.query('delete from memberships where workspace_id = $1 and user_id = $2', [id, userId])
+  }
+  const welcomes = async (userId) =>
+    (await t.rows(`select e.* from wallet_entries e join memberships m on m.workspace_id = e.workspace_id where m.user_id = $1 and e.kind = 'welcome'`, [userId])).length
+
+  test('leaving a business and starting a new one gives no second free credit', async () => {
+    const who = await t.person('leaver')
+    await t.request('/app', { cookie: who.cookie })
+    assert.equal(await welcomes(who.userId), 1)
+    await handOver(who.userId)
+    await t.request('/app', { cookie: who.cookie })
+    const { id } = await t.one('select workspace_id as id from memberships where user_id = $1', [who.userId])
+    assert.equal(await balance({ id }), 0)
+  })
+
+  test('deleting the account and signing up again with the same email gives no second free credit', async () => {
+    const who = await t.person('returner')
+    await t.request('/app', { cookie: who.cookie })
+    await handOver(who.userId)
+    await t.submit(await formWith('/account', who, 'name="password"'), who, { password: who.password })
+    assert.equal((await t.rows('select 1 from "user" where id = $1', [who.userId])).length, 0)
+
+    const body = { email: who.email.toUpperCase(), password: who.password, name: 'returner', businessName: 'Again', callbackURL: '/app' }
+    const sent = t.mail().length
+    await t.request('/api/auth/sign-up/email', { method: 'POST', body })
+    const message = await t.waitFor(async () => t.mail().slice(sent).find((m) => m.to === who.email), 'the second confirmation mail')
+    const { cookies } = await t.request(t.linkIn(message))
+    await t.request('/app', { cookie: cookies })
+    const { id } = await t.one('select m.workspace_id as id from memberships m join "user" u on u.id = m.user_id where u.email = $1', [who.email])
+    assert.equal(await balance({ id }), 0)
+  })
+
   test('a recorded payment adds to the balance and cancelling it takes the money back', async () => {
     const form = await formWith('/admin/payments', owner, 'name="amount"')
     const values = { business: String(a.id), amount: '500', paidOn: today, method: 'upi', reference: '' }

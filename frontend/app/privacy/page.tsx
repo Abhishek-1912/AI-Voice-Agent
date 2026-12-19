@@ -32,7 +32,7 @@ const sections = (days: number) => [
   },
   {
     heading: 'Deleting your account',
-    body: 'You can delete your account on the Account page. Your name, email, password and sign-ins are removed at once. The only owner of a business must first add another owner or delete the business. Information a business holds about its contacts stays with that business.',
+    body: 'You can delete your account on the Account page. Your name, email, password and sign-ins are removed at once. If you were given free joining credit, we keep a scrambled form (a hash) of your email so that it is not given twice. The only owner of a business must first add another owner or delete the business. Information a business holds about its contacts stays with that business.',
   },
   {
     heading: 'Copies elsewhere',

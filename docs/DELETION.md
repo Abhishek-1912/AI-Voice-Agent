@@ -35,6 +35,9 @@ On the Account page, with the password. It is **immediate** and has no recovery 
   another owner on Team, or delete the business and wait for it to finish.
 * Removes the user, password, sessions, memberships, invitations to their email, pending verification links and
   demo enquiries with their email. Records `account_deletions` (internal id and date).
+* Keeps one thing: a SHA-256 hash of the email in `welcome_grants` if the free joining credit was given, so that
+  signing up again does not give it again. It is not the address, but someone with database access who already
+  knows an address can check whether it was used. Say so in the privacy notice.
 * Businesses they shared keep their data. Contact names or "lead owner" text typed into a business stay with it.
 
 The database itself refuses any change that would leave a business without an owner, including a manual one.

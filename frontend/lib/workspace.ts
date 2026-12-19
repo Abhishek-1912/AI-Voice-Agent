@@ -32,7 +32,7 @@ const membershipsOf = (userId: string) =>
     .orderBy(asc(memberships.createdAt), asc(workspaces.id))
 
 /** A person with no business gets their own. */
-async function createFirstWorkspace(userId: string, businessName: string) {
+async function createFirstWorkspace(userId: string, email: string, businessName: string) {
   const credit = welcomePaise(await platformEnv())
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
@@ -43,8 +43,12 @@ async function createFirstWorkspace(userId: string, businessName: string) {
       .values({ ownerId: userId, name: businessName.trim().slice(0, 120) || 'My business' })
       .returning({ id: workspaces.id })
     await tx.insert(memberships).values({ workspaceId: workspace.id, userId, role: 'owner' })
-    // Free credit for joining, once.
-    if (credit > 0) await tx.insert(walletEntries).values({ workspaceId: workspace.id, amountPaise: credit, kind: 'welcome', ref: String(workspace.id) })
+    if (credit <= 0) return
+    // Free credit for joining, once per email address: not again for a later business or a new account.
+    const { rows: first } = await tx.execute(sql`
+      insert into welcome_grants (email_hash) values (encode(sha256(convert_to(lower(${email}), 'UTF8')), 'hex'))
+      on conflict do nothing returning email_hash`)
+    if (first.length) await tx.insert(walletEntries).values({ workspaceId: workspace.id, amountPaise: credit, kind: 'welcome', ref: String(workspace.id) })
   })
 }
 
@@ -56,10 +60,10 @@ export const requireWorkspace = cache(async () => {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) redirect('/login')
 
-  const { id: userId, name, businessName } = session.user
+  const { id: userId, name, email, businessName } = session.user
   let all = await membershipsOf(userId)
   if (all.length === 0) {
-    await createFirstWorkspace(userId, businessName)
+    await createFirstWorkspace(userId, email, businessName)
     all = await membershipsOf(userId)
   }
   // A business waiting to be deleted cannot be used by anyone.
