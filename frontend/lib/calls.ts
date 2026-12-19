@@ -38,7 +38,6 @@ export async function createCall(
   // A shorter maximum than the plan's, from the AI caller's settings.
   atMost = Infinity,
 ): Promise<{ ok: true; call: typeof calls.$inferSelect; limits: Limits } | { ok: false; error: string }> {
-  const limits = limitsFrom(process.env, business)
   const env = await platformEnv()
   return db.transaction(async (tx) => {
     // One lock for every business: some limits are shared, and two calls must not both take the last line.
@@ -53,8 +52,17 @@ export async function createCall(
     if (usable.blocked) return { ok: false as const, error: 'Calls are paused for your business. Please contact support.' }
     const {
       rows: [use],
-    } = await tx.execute<{ orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number }>(sql`
-      with running as (select workspace_id, max_seconds, state from calls where state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')),
+    } = await tx.execute<{
+      orgConnecting: number; orgActive: number; totalActive: number; orgSeconds: number; totalSeconds: number; orgCalls: number
+      trial: boolean; trialActive: number; trialSeconds: number
+    }>(sql`
+      -- Free trials: on the free plan, no numbers of their own, and no payment that still stands.
+      with trials as (
+        select id from workspaces w
+        where plan = 'free' and max_concurrent is null and daily_minutes is null
+          and (select coalesce(sum(amount_paise), 0) from wallet_entries
+               where workspace_id = w.id and kind in ('payment', 'payment_cancelled')) <= 0),
+      running as (select workspace_id, max_seconds, state from calls where state in ('CREATED', 'QUEUED', 'RINGING', 'ACTIVE')),
       used as (
         select workspace_id, seconds from usage_events
         where started_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')
@@ -65,7 +73,12 @@ export async function createCall(
         (coalesce((select sum(seconds) from used where workspace_id = ${business.id}), 0)
           + coalesce((select sum(max_seconds) from running where workspace_id = ${business.id}), 0))::int as "orgSeconds",
         (coalesce((select sum(seconds) from used), 0) + coalesce((select sum(max_seconds) from running), 0))::int as "totalSeconds",
-        (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls"`)
+        (select count(*) from used where workspace_id = ${business.id})::int as "orgCalls",
+        exists (select 1 from trials where id = ${business.id}) as "trial",
+        (select count(*) from running where workspace_id in (select id from trials))::int as "trialActive",
+        (coalesce((select sum(seconds) from used where workspace_id in (select id from trials)), 0)
+          + coalesce((select sum(max_seconds) from running where workspace_id in (select id from trials)), 0))::int as "trialSeconds"`)
+    const limits = limitsFrom(process.env, { ...business, trial: use.trial })
     // What the wallet can pay for, after the calls already running, which hold their longest length.
     const price = values.campaign === PRACTICE_CAMPAIGN ? 0 : pricePerMinute(usable.price, env)
     let walletSeconds: number | null = null
@@ -81,8 +94,8 @@ export async function createCall(
     }
     const allowed = decide(limits, { ...use, walletSeconds })
     if (!allowed.ok) {
-      // One of the server-wide limits: the operator has to know, because paying or not, nobody can call.
-      if (allowed.limit.startsWith('server_')) log('warn', 'call.server_limit', { limit: allowed.limit, workspaceId: business.id })
+      // A server-wide or free-trial limit: the operator has to know, because these are ours to raise.
+      if (allowed.limit.startsWith('server_') || allowed.limit.startsWith('trial_')) log('warn', 'call.server_limit', { limit: allowed.limit, workspaceId: business.id })
       return { ok: false as const, error: allowed.error }
     }
     const [call] = await tx

@@ -151,6 +151,12 @@ and their numbers are starting values.
 together, so Professional's 25 needs more voice services and a higher total, proven by a load test.
 `TOTAL_DAILY_MINUTES` (300) likewise caps the minutes of all businesses together.
 
+**Free trials get only a part of that.** A free trial is a business on the free plan that has never paid and has no
+numbers of its own. Each has 1 call at a time (`TRIAL_MAX_CONCURRENT`). All of them together have 3 lines
+(`TRIAL_TOTAL_MAX_CONCURRENT`) and 100 minutes a day (`TRIAL_TOTAL_DAILY_MINUTES`), so at least 5 lines and 200
+minutes stay for the others. Recording a payment ends the trial at once; cancelling it starts it again. The website
+logs `call.server_limit` when the shared trial share runs out.
+
     pnpm plan:set 12 growth        # put business 12 on a plan; there is no payment yet
 
 ### Server-wide limits and emergencies
@@ -191,6 +197,7 @@ Enterprise limits are set.
 | `RESEND_API_KEY`, `MAIL_FROM` | website | yes in production, or `MAIL_OUTBOX` | email |
 | `REDIS_URL` | voice | no, this machine | shared live state |
 | `TOTAL_MAX_CONCURRENT`, `TOTAL_DAILY_MINUTES` | both / website | no, 8 and 300 | what the servers carry, for all businesses together |
+| `TRIAL_MAX_CONCURRENT`, `TRIAL_TOTAL_MAX_CONCURRENT`, `TRIAL_TOTAL_DAILY_MINUTES` | website | no, 1, 3 and 100 | free trials, see above |
 | `PLAN_<NAME>_CONCURRENCY`, `PLAN_<NAME>_DAILY_MINUTES` | website | no, see above | a plan's limits |
 | `WORKER_MAX_CALLS`, `WORKER_URL`, `WORKER_ID` | voice | no | for more than one voice service |
 | `ORG_CALL_STARTS_PER_MINUTE` | voice | no, 20 | stops one business flooding the service |

@@ -84,3 +84,35 @@ test('the wallet limits a call to what it can pay for, and refuses when it canno
   assert.match(refused.error, /wallet/i)
   assert.deepEqual(decide(limits, { ...idle, walletSeconds: null }), { ok: true, maxSeconds: 600 })
 })
+
+// A free trial is a free-plan business that has never paid and has no numbers of its own.
+const trial = (env = {}) => limitsFrom(env, { plan: 'free', maxConcurrent: null, dailyMinutes: null, trial: true })
+const nobody = { ...idle, trialActive: 0, trialSeconds: 0 }
+
+test('a free trial business has one call at a time', () => {
+  assert.equal(trial().orgConcurrent, 1)
+  assert.deepEqual(decide(trial(), { ...nobody, orgActive: 1, totalActive: 1, trialActive: 1 }), {
+    ok: false, error: 'Your business already has 1 call running. End it and try again.', limit: 'business_lines',
+  })
+  assert.equal(trial({ TRIAL_MAX_CONCURRENT: '2' }).orgConcurrent, 2)
+})
+
+test('free trials together cannot take every line, so paying businesses keep the rest', () => {
+  const full = { ...nobody, totalActive: 3, trialActive: 3 }
+  assert.equal(decide(trial(), full).limit, 'trial_lines')
+  assert.equal(decide(limits, full).ok, true)
+  assert.equal(decide(trial({ TRIAL_TOTAL_MAX_CONCURRENT: '4' }), full).ok, true)
+})
+
+test('free trials together cannot use all the minutes of the day', () => {
+  assert.equal(decide(trial(), { ...nobody, totalSeconds: 6000, trialSeconds: 6000 }).limit, 'trial_minutes')
+  assert.deepEqual(decide(trial(), { ...nobody, totalSeconds: 5900, trialSeconds: 5900 }), { ok: true, maxSeconds: 100 })
+  assert.equal(decide(limits, { ...nobody, totalSeconds: 6000, trialSeconds: 6000 }).ok, true)
+  assert.equal(decide(trial({ TRIAL_TOTAL_DAILY_MINUTES: '200' }), { ...nobody, totalSeconds: 6000, trialSeconds: 6000 }).ok, true)
+})
+
+test('a business with its own numbers or a paid plan is not held to the trial limits', () => {
+  const own = limitsFrom({}, { plan: 'free', maxConcurrent: 4, dailyMinutes: null, trial: false })
+  assert.equal(own.orgConcurrent, 4)
+  assert.equal(decide(own, { ...nobody, trialActive: 3, totalActive: 3 }).ok, true)
+})

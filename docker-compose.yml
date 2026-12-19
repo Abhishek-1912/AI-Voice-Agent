@@ -116,6 +116,10 @@ services:
       # Calls at once on these servers, for all businesses together. The voice service has the same setting.
       TOTAL_MAX_CONCURRENT: ${TOTAL_MAX_CONCURRENT:-8}
       TOTAL_DAILY_MINUTES: ${TOTAL_DAILY_MINUTES:-300}
+      # Free trials (never paid): calls at once for one, and calls at once and minutes a day for all of them together.
+      TRIAL_MAX_CONCURRENT: ${TRIAL_MAX_CONCURRENT:-1}
+      TRIAL_TOTAL_MAX_CONCURRENT: ${TRIAL_TOTAL_MAX_CONCURRENT:-3}
+      TRIAL_TOTAL_DAILY_MINUTES: ${TRIAL_TOTAL_DAILY_MINUTES:-100}
       PLAN_FREE_CONCURRENCY: ${PLAN_FREE_CONCURRENCY:-}
       PLAN_GROWTH_CONCURRENCY: ${PLAN_GROWTH_CONCURRENCY:-}
       PLAN_PROFESSIONAL_CONCURRENCY: ${PLAN_PROFESSIONAL_CONCURRENCY:-}

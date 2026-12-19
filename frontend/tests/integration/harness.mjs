@@ -194,6 +194,10 @@ export async function start(settings = {}) {
     OWNER_USER_ID: 'nobody',
     // Calls are free in most tests, so they do not run out of wallet money. wallet.test.mjs sets a price.
     CALL_PRICE_PAISE: '0',
+    // Most test businesses have never paid. trial.test.mjs sets the real free-trial limits.
+    TRIAL_MAX_CONCURRENT: '100',
+    TRIAL_TOTAL_MAX_CONCURRENT: '100',
+    TRIAL_TOTAL_DAILY_MINUTES: '100000',
     JOB_POLL_MS: '200',
     JOB_RETRY_SECONDS: '0.3',
     JOB_MAX_ATTEMPTS: '3',
